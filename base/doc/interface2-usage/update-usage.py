@@ -237,13 +237,20 @@ def modification_rules(cmd, is_register):
     """All rules that detect a change of \\cmd."""
     nm = re.escape(cmd)
     rules = []
+    # Booleans: \let\ifX\iftrue, \let\ifX\iffalse or \let\ifX\ifY (also
+    # with \global) only set the switch, they don't change the interface.
+    # (Setters \Xtrue/\Xfalse, with or without \global, and a repeated
+    # \newif are not matched by any rule anyway, so they count as use.)
+    after_let = AFTER_LET
+    if cmd.startswith('if'):
+        after_let = r'\s*=?\s*(?!\\if[A-Za-z@])[^}\s]'
     if cmd not in CHAIN_COMMANDS:
         rules += [
             Rule('def', DEF_TEX + WS, after=AFTER_DEF, definer=True),
-            Rule('let', LET_TEX + WS, after=AFTER_LET, definer=True),
+            Rule('let', LET_TEX + WS, after=after_let, definer=True),
             Rule('latex-def', DEF_LATEX + WS + r'\{?' + WS, definer=True),
             Rule('chain-def', CHAIN + DEF_TEX + XA, after=AFTER_DEF, definer=True),
-            Rule('chain-let', CHAIN + LET_TEX + XA, after=AFTER_LET, definer=True),
+            Rule('chain-let', CHAIN + LET_TEX + XA, after=after_let, definer=True),
             Rule('chain-latex-def', CHAIN + DEF_LATEX + XA + r'\{?' + XA,
                  definer=True),
         ]
@@ -355,14 +362,38 @@ def at_top_level(text, pos):
     return all(ONCE_WRAPPER.search(text[max(0, b - 120):b]) for b in stack)
 
 
-def classify(text, cmd, rules, toplevel_only=False):
+# --- scratch commands ------------------------------------------------
+# A global change: \global prefix (also in front of an \expandafter
+# chain) or a global definer.
+GLOBAL_DEF = re.compile(
+    r'\\(?:global|[gx]def|protected@xdef|g@addto@macro|g(?:patch|appto|preto)cmd'
+    r'|x(?:patch|appto|preto)cmd|cs_gset|tl_gset|tl_gput)')
+GLOBAL_BEFORE = re.compile(r'\\global\s*$')
+
+
+def scratch_counts(text, a, b):
+    """A change of a scratch command counts only if it is global; setting
+    it (also at the top level of a package) and then using it is a use."""
+    return is_global(text, a, b)
+
+
+def is_global(text, a, b):
+    return bool(GLOBAL_DEF.search(text, a, b)
+                or GLOBAL_BEFORE.search(text[max(0, a - 20):a]))
+
+
+def classify(text, cmd, rules, toplevel_only=False, scratch=False):
     """'modifier' or 'reader' for \\cmd in text, plus the changes found
     as (rule, start, end). With toplevel_only, changes inside other code
-    (e.g. \\let\\label\\relax while typesetting a TOC entry) are ignored."""
+    (e.g. \\let\\label\\relax while typesetting a TOC entry) are ignored.
+    With scratch (scratch commands like \\x), only global changes count."""
     occ = [m.start() for m in re.finditer(re.escape('\\' + cmd) + E, text)]
     found = [(r, a, b) for r in rules for a, b in r.matches(text, occ, len(cmd) + 1)]
     if toplevel_only:
         found = [(r, a, b) for r, a, b in found if at_top_level(text, a)]
+    elif scratch:
+        found = [(r, a, b) for r, a, b in found
+                 if scratch_counts(text, a, b)]
     if found and not temporary_only(text, cmd, [a for _, a, _ in found]):
         return 'modifier', found
     return 'reader', found
@@ -394,6 +425,7 @@ def iter_files(root, cfg):
 def sweep(root, commands, registers, cfg):
     rules = {c: modification_rules(c, c in registers) for c in commands}
     toponly = set(cfg.get('toplevel_only', {}).get('names', []))
+    scratch = set(cfg.get('scratch', {}).get('names', []))
     cmdset = set(commands)
     res = {c: {'modifiers': set(), 'readers': set()} for c in commands}
     for path in iter_files(root, cfg):
@@ -407,7 +439,7 @@ def sweep(root, commands, registers, cfg):
         present |= {'c@' + n for n in PRESENT_COUNTER.findall(text)}
         name = package_name(path)
         for c in present & cmdset:
-            kind, _ = classify(text, c, rules[c], c in toponly)
+            kind, _ = classify(text, c, rules[c], c in toponly, c in scratch)
             res[c]['modifiers' if kind == 'modifier' else 'readers'].add(name)
     return res
 
@@ -609,7 +641,8 @@ def run_tests(path, cfg):
         is_reg = t.get('register', cmd in registers)
         toponly = t.get('toplevel_only', cmd in
                         cfg.get('toplevel_only', {}).get('names', []))
-        kind, found = classify(text, cmd, modification_rules(cmd, is_reg), toponly)
+        scr = t.get('scratch', cmd in cfg.get('scratch', {}).get('names', []))
+        kind, found = classify(text, cmd, modification_rules(cmd, is_reg), toponly, scr)
         if not found and not re.search(re.escape('\\' + cmd) + E, text):
             kind = 'absent'
         ok = kind == t['expect']
@@ -632,10 +665,13 @@ def explain(cmd, path, cfg):
     registers = register_names(cfg)
     rules = modification_rules(cmd, cmd in registers)
     toponly = cmd in cfg.get('toplevel_only', {}).get('names', [])
-    kind, found = classify(text, cmd, rules, toponly)
+    scr = cmd in cfg.get('scratch', {}).get('names', [])
+    kind, found = classify(text, cmd, rules, toponly, scr)
     print(f'{path}: \\{cmd} -> {kind.upper()}')
     if toponly:
         print(f'  (\\{cmd} is in [toplevel_only]: changes inside other code are ignored)')
+    if scr:
+        print(f'  (\\{cmd} is in [scratch]: only global changes count)')
     occ = [m.start() for m in re.finditer(re.escape('\\' + cmd) + E, text)]
     end_len = len(cmd) + 1
 
@@ -659,6 +695,9 @@ def explain(cmd, path, cfg):
                 if toponly and not at_top_level(text, m.start()):
                     verdict = (f'local change (rule {r.name}) -- inside other'
                                ' code, ignored')
+                elif scr and not scratch_counts(text, m.start(), p + end_len):
+                    verdict = (f'local scratch use (rule {r.name}) -- not'
+                               ' global, ignored')
                 break
             if r.name in ('bare-assign', 'eq-assign', 'toks-assign'):   # matches every register use: no news
                 continue
