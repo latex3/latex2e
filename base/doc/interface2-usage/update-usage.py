@@ -329,9 +329,53 @@ PRESENT_BY_NAME = re.compile(
 PRESENT_COUNTER = re.compile(r'counter\s*\{\s*([A-Za-z@]+)')
 
 
+# --- expl3 code --------------------------------------------------------
+# Between \ExplSyntaxOn and \ExplSyntaxOff (and after \ProvidesExpl...)
+# "_" and ":" are letters, so \exp_not:N is not \exp followed by text.
+EXPL_ON = re.compile(r'\\(?:ExplSyntaxOn|ProvidesExpl(?:Package|Class|File))(?![A-Za-z@])')
+EXPL_OFF = re.compile(r'\\ExplSyntaxOff(?![A-Za-z@])')
+EXPL_CS = re.compile(r'\\(?=[_:]*[A-Za-z@])(?=[A-Za-z@]*[_:])[A-Za-z@_:]+')
+
+
+def expl_line_states(lines):
+    """For each line: True if it is (partly) in expl3 syntax."""
+    on, states = False, []
+    for l in lines:
+        start = on
+        for m in re.finditer(EXPL_ON.pattern + '|' + EXPL_OFF.pattern, l):
+            on = m.group(0).startswith('\\Provides') or 'On' in m.group(0)
+        states.append(start or on)
+    return states
+
+
+# expl3 modules whose functions the detection rules match (\cs_set:Npn,
+# \tl_gput_right:Nn, \hook_gput_code:nnn, ...); left unmasked.
+EXPL_KEEP = {'cs', 'tl', 'hook'}
+
+
+def _mask_cs(m):
+    name = m.group(0)
+    if re.match(r'\\([A-Za-z@]*)', name).group(1) in EXPL_KEEP:
+        return name
+    return name.replace('_', 'QQ').replace(':', 'QQ')
+
+
+def mask_expl(text):
+    r"""Replace expl3 command names (with "_" or ":") in expl3 regions by
+    letter-only names that can't collide with LaTeX2e commands, so that
+    \exp_not:N is neither read as \exp nor matched by the rules."""
+    lines = text.split('\n')
+    out = []
+    for l, st in zip(lines, expl_line_states(lines)):
+        if st:
+            l = EXPL_CS.sub(_mask_cs, l)
+        out.append(l)
+    return '\n'.join(out)
+
+
 def read_source(path):
     with open(path, encoding='latin-1') as fh:
-        return '\n'.join(STRIP_COMMENT.sub('', l.rstrip('\n')) for l in fh)
+        return mask_expl('\n'.join(STRIP_COMMENT.sub('', l.rstrip('\n')) for l in fh))
 
 
 # --- top-level changes -------------------------------------------------
@@ -585,6 +629,8 @@ SRC_DEF = re.compile(
     r'|chardef|mathchardef|countdef|dimendef|skipdef'
     r'|cs_new(?:_protected)?(?:_nopar)?:Np[nxe]|cs_new_eq:NN|cs_gset_eq:NN)'
     r'\s*\{?\s*\\([A-Za-z@]+|[^A-Za-z@\s])')
+# in expl3 regions names may contain "_" and ":"
+SRC_DEF_EXPL = re.compile(SRC_DEF.pattern.replace(r'\\([A-Za-z@]+|', r'\\([A-Za-z@_:]+|'))
 SRC_MACRO = re.compile(r'\\begin\{(?:macro|function|variable)\}(?:\[[^\]]*\])?\{([^}]*)\}')
 
 
@@ -609,10 +655,10 @@ def kernel_sources(cfg):
         for m in SRC_MACRO.finditer(text):
             for n in m.group(1).split(','):
                 documented.setdefault(n.strip().lstrip('\\'), f)
-        for line in text.split('\n'):
-            if not line.startswith('%'):
-                for m in SRC_DEF.finditer(line):
-                    defined.setdefault(m.group(1), f)
+        code = [l for l in text.split('\n') if not l.startswith('%')]
+        for line, expl in zip(code, expl_line_states(code)):
+            for m in (SRC_DEF_EXPL if expl else SRC_DEF).finditer(line):
+                defined.setdefault(m.group(1), f)
     return {**defined, **documented}
 
 
@@ -636,7 +682,7 @@ def run_tests(path, cfg):
     registers = register_names(cfg)
     failed = 0
     for t in tests:
-        text = '\n'.join(STRIP_COMMENT.sub('', l) for l in t['code'].split('\n'))
+        text = mask_expl('\n'.join(STRIP_COMMENT.sub('', l) for l in t['code'].split('\n')))
         cmd = t['command']
         is_reg = t.get('register', cmd in registers)
         toponly = t.get('toplevel_only', cmd in
