@@ -9,7 +9,7 @@
 %
 %    https://www.latex-project.org/lppl.txt
 %
-\def\ltlabblockdate{2026-11-24}
+\def\ltlabblockdate{2026-11-30}
 \def\ltlabblockversion{1.0z}
 
 %<*driver>
@@ -120,6 +120,94 @@
 % proof environment. Further possibilities (not yet implemented) are
 % templates for producing boxed text or formal quotes like those
 % produced by the \pkg{csquotes} package.
+%
+% 
+% \section{Document-level syntax for block environments}
+%
+% As a consequence of changing the implementation to use template
+% instances is that \emph{all} block environments now have a first
+% optional argument while in the past most had none. This argument can
+% be used to overwrite key settings used by instances that implement
+% the environment. For example,
+% \begin{verbatim}
+%   \begin{itemize}[begin-vspace=0pt]
+%   \item 
+%     ...
+%   \end{itemize}
+% \end{verbatim}
+% would not put a space of zero in front of this particular
+% environment in the document instead of the usual one. In the near
+% future it will also be possible to specify changes relative to the
+% currently used value (without the need to know what that is), e.g.,
+% \verb/[begin-vspace+=1pt]/ would add 1pt extra to the usual space.
+%
+% The block environments are all implemented with more than one
+% template, e.g., a \insttype{blockenv}, a \insttype{block}, and
+% possible also a \insttype{list} or \insttype{captionedtext}
+% instance, each of them having their own keys. In a case like this,
+% the keys specified in the optional argument are passed from one
+% instance to the next (each picking up those keys they understand),
+% so the argument can contain key settings for any of the instances
+% (as long as they don't use the same key names (which we try to
+% avoid)). If at the end there are still keys left over that haven't
+% been applied there will be an error message.
+%
+% Some block environments (the \enquote{theorem-like} ones) already
+% had an optional argument in the past which was used to specify a
+% \enquote{theorem note}. To support this syntax such optional
+% arguments are hybrids (they use a \texttt{=\{\meta{name}\}}
+% specifier in their \cs{DeclareDocumentEnvironment} declaration. This
+% means that the argument is always interpreted as a key/value list
+% and in case it looks like an ordinary string (i.e., it contains no
+% \texttt{=}-sign outside of math), then the whole argument is passed
+% to the key \meta{name} to make it a trivial key/valuee list. In case
+% of \enquote{theorem-like} environments this key is \key{note}. For
+% example, one could write
+% \begin{verbatim}
+%   \begin{theorem}[Fermat's last theorem]
+% \end{verbatim}
+% or
+% \begin{verbatim}
+%   \begin{theorem}[note={Fermat's last theorem},numbered=false]
+% \end{verbatim}
+% if one wants to set some keys for this environment instance.
+%
+% The same is true for the \env{verbatim} environments, which had in
+% the \cls{ltugboat} class an extended syntax that allowed you to
+% write somethingg like \verb=\begin{verbatim}[\small]=. This too is
+% supported as well as the extended form with a key/value list. In
+% this case the special key name is called \key{late-legacy-code} in
+% case you ever want to write something monstrous such as
+% \begin{verbatim}
+%   \begin{verbatim}[late-legacy-code=\small,begin-vspace+=-2pt]
+% \end{verbatim}
+% Another speciality of this environment is that the optional argument
+% has to follow the \verb=\begin{verbatim}= without any spaces or a
+% new line, otherwise it will be considered part of the environment
+% body instead. For \env{verbatim}-like environments this is
+% especially important as they often contain code, which may well
+% start with a \texttt{[}.  This behavior is in fact implemented for
+% most block environments that now have an optional argument which
+% hasn't been there in the past. The exceptions are the list and the
+% \enquote{theorem-like} environments.  In lists the environment body
+% has to start with \cs{item} and a \texttt{[} in the body can
+% therefore not be misinterpreted as the start of an optional argument
+% so we might as well allow people to put in a space or even a new
+% line before the optional argument. For \enquote{theorem-like}
+% environments or the \env{proof} environment that is not the case,
+% but a space or line break was always allowed with them so changing
+% this behavior would have rendered a lot of documents invalid.
+%
+%
+% The hybrid optional argument approach is also used for \cs{item}
+% command. Its optional argument represented an alternative label in
+% the past. Now it can still represent such a label string (assigned
+% internally to the key \key{label}) or it can contain a key/value
+% list in which one can modify the \instname{item} instance
+% implementing it, including if necessary, also setting the
+% \key{label} key to request an alternative label.
+%
+%
 %
 % 
 % \section{Template types and templates for blocks and lists}
@@ -3014,7 +3102,14 @@
 % \end{function}
 %
 % \begin{function}{\item,\@itemlabel}
-% The \tn{item} is redefined.
+%    The \tn{item} is redefined to accept a key/value list as its
+%    optional argument instead of just an alternative label string. If
+%    such a key/value list is used then \key{label}\texttt{=...} can
+%    be used therein to specify an alternative label.
+%
+%    Inside the \insttype{item} template, the \cs{@itemlabel} holds
+%    the standard label used by the item if it wasn't overwritten by
+%    an optional argument to \cs{item}.
 % \end{function}
 %
 % \begin{function}{\c@maxblocklevels}
@@ -5655,10 +5750,14 @@
 %    tagging code opens the LI structure (if tagging is active). It
 %    receives the raw label data as an argument (i.e., the
 %    \texttt{label=} value or the whole optional argument if it is
-%    present but contains no comma list). The after hook is just
-%    before the tagging code closes the LI structure. The hooks are
-%    executed in vmode.  In the item/before hook no typesetting should
-%    be done. It is possible to add content in the item/after but for
+%    present but contains no comma list). This is passed in a token
+%    list variable to the hook, so it might need one level of
+%    expansion, for example, to check it against \cs{NoValue}.
+%
+%    The after hook is processed, just before the tagging code closes
+%    the LI structure. Both hooks are executed in vmode (and should
+%    remain there).In the item/before hook no typesetting should be
+%    done. It is possible to add content in the item/after but for
 %    correct tagging it must be wrapped in an \struct{LBody} structure
 %    (e.g., with \verb+tag=\UseStructureName{block/list/body}+). The
 %    \hook{item/label} is processed just after the \cs{MakeLinkTarget}
