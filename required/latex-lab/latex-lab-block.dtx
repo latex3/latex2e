@@ -9,8 +9,8 @@
 %
 %    https://www.latex-project.org/lppl.txt
 %
-\def\ltlabblockdate{2026-11-16}
-\def\ltlabblockversion{1.0y}
+\def\ltlabblockdate{2026-11-30}
+\def\ltlabblockversion{1.0z}
 
 %<*driver>
 \DocumentMetadata{tagging=on,pdfstandard=ua-2,lang=en}
@@ -120,6 +120,94 @@
 % proof environment. Further possibilities (not yet implemented) are
 % templates for producing boxed text or formal quotes like those
 % produced by the \pkg{csquotes} package.
+%
+% 
+% \section{Document-level syntax for block environments}
+%
+% A consequence of changing the implementation to use template
+% instances is that \emph{all} block environments now have a first
+% optional argument while in the past most had none. This argument can
+% be used to overwrite key settings used by instances that implement
+% the environment. For example,
+% \begin{verbatim}
+%   \begin{itemize}[begin-vspace=0pt]
+%   \item 
+%     ...
+%   \end{itemize}
+% \end{verbatim}
+% would put a space of zero in front of this particular
+% environment in the document instead of the usual one. In the near
+% future it will also be possible to specify changes relative to the
+% currently used value (without the need to know what that is), e.g.,
+% \verb/[begin-vspace+=1pt]/ would add 1pt extra to the usual space.
+%
+% The block environments are all implemented with more than one
+% template, e.g., a \insttype{blockenv}, a \insttype{block}, and
+% possibly also a \insttype{list} or \insttype{captionedtext}
+% instance, each of them having their own keys. In a case like this,
+% the keys specified in the optional argument are passed from one
+% instance to the next (each picking up those keys they understand),
+% so the argument can contain key settings for any of the instances
+% (as long as they don't use the same key names (which we try to
+% avoid)). If at the end there are still keys left over that haven't
+% been applied there will be an error message.
+%
+% Some block environments (the \enquote{theorem-like} ones) already
+% had an optional argument in the past which was used to specify a
+% \enquote{theorem note}. To support this syntax such optional
+% arguments are hybrids (they use a \texttt{=\{\meta{name}\}}
+% specifier in their \cs{DeclareDocumentEnvironment} declaration. This
+% means that the argument is always interpreted as a key/value list
+% and in case it looks like an ordinary string (i.e., it contains no
+% \texttt{=}-sign outside of math), then the whole argument is passed
+% to the key \meta{name} to make it a trivial key/value list. In the case
+% of \enquote{theorem-like} environments this key is \key{note}. For
+% example, one could write
+% \begin{verbatim}
+%   \begin{theorem}[Fermat's last theorem]
+% \end{verbatim}
+% or
+% \begin{verbatim}
+%   \begin{theorem}[note={Fermat's last theorem},numbered=false]
+% \end{verbatim}
+% if one wants to set some keys for this environment instance.
+%
+% The same is true for the \env{verbatim} environments, which had in
+% the \cls{ltugboat} class an extended syntax that allowed you to
+% write something like \verb=\begin{verbatim}[\small]=. This too is
+% supported as well as the extended form with a key/value list. In
+% this case the special key name is called \key{late-legacy-code} in
+% case you ever want to write something monstrous such as
+% \begin{verbatim}
+%   \begin{verbatim}[late-legacy-code=\small,begin-vspace+=-2pt]
+% \end{verbatim}
+% Another speciality of this environment is that the optional argument
+% has to follow the \verb=\begin{verbatim}= without any spaces or a
+% new line, otherwise it will be considered part of the environment
+% body instead. For \env{verbatim}-like environments this is
+% especially important as they often contain code, which may well
+% start with a \texttt{[}.  This behavior is in fact implemented for
+% most block environments that now have an optional argument which
+% hasn't been there in the past. The exceptions are the list and the
+% \enquote{theorem-like} environments.  In lists the environment body
+% has to start with \cs{item} and a \texttt{[} in the body can
+% therefore not be misinterpreted as the start of an optional argument
+% so we might as well allow people to put in a space or even a new
+% line before the optional argument. For \enquote{theorem-like}
+% environments or the \env{proof} environment that is not the case,
+% but a space or line break was always allowed with them so changing
+% this behavior would have rendered a lot of documents invalid.
+%
+%
+% The hybrid optional argument approach is also used for the \cs{item}
+% command. Its optional argument represented an alternative label in
+% the past. Now it can still represent such a label string (assigned
+% internally to the key \key{label}) or it can contain a key/value
+% list in which one can modify the \instname{item} instance
+% implementing it, including if necessary, also setting the
+% \key{label} key to request an alternative label.
+%
+%
 %
 % 
 % \section{Template types and templates for blocks and lists}
@@ -901,7 +989,7 @@
 %
 %    \TemplateSemantics
 %
-%    The template assumes that that the token lists
+%    The template assumes that the token lists
 %    \cs{l_@@_title_tl}, \cs{l_@@_number_tl} and \cs{l_@@_counter_tl}
 %    and the boolean \cs{l_@@_numbered_bool} have been initialized by
 %    the calling template.
@@ -3014,7 +3102,14 @@
 % \end{function}
 %
 % \begin{function}{\item,\@itemlabel}
-% The \tn{item} is redefined.
+%    The \tn{item} is redefined to accept a key/value list as its
+%    optional argument instead of just an alternative label string. If
+%    such a key/value list is used then \key{label}\texttt{=...} can
+%    be used therein to specify an alternative label.
+%
+%    Inside the \insttype{item} template, the \cs{@itemlabel} holds
+%    the standard label used by the item if it wasn't overwritten by
+%    an optional argument to \cs{item}.
 % \end{function}
 %
 % \begin{function}{\c@maxblocklevels}
@@ -4252,8 +4347,15 @@
   \legacy_if:nF { @noparlist }
     { \@@_skip_set_to_last:N \l_tmpa_skip
       \dim_compare:nNnT \l_tmpa_skip > \c_zero_dim
-        { \skip_vertical:n { - \l_tmpa_skip }
-          \skip_vertical:n { \l_tmpa_skip + \parskip - \@outerparskip }
+%    \end{macrocode}
+%    If \cs{parskip} and \cs{@outerparskip} have the same value then
+%    there is no point backing out the last skip and then reinserting
+%    it with exactly the same value.
+%    \begin{macrocode}
+        { \skip_if_eq:nnF \parskip \@outerparskip
+            { \skip_vertical:n { - \l_tmpa_skip }
+              \skip_vertical:n { \l_tmpa_skip + \parskip - \@outerparskip }
+            }
         }
       \addpenalty \@endparpenalty
 %    \end{macrocode}
@@ -4553,8 +4655,13 @@
 %    that text starts with a display block, so we ensure that the
 %    heading gets typeset now.\fmi{This is similar to the standalone case
 %    for block captions so perhaps that can be combined, check}
+%    We also set \texttt{@nobreak} so that below we do not add
+%    \cs{beginparpenalty} which would be a legal breakpoint after the heading.
+%  \changes{v1.0y}{2026/11/18}{Prevent break if following a runin heading (github/140)}
 %    \begin{macrocode}
-       { \mode_leave_vertical: }
+       { \mode_leave_vertical:
+         \legacy_if_gset_true:n { @nobreak }
+       }
 %    \end{macrocode}
 %    If no such heading is waiting we might have a block caption
 %    waiting to be typeset and this might be requested to be set
@@ -4709,25 +4816,131 @@
       }      
       { \legacy_if_set_false:n { @noparlist }
         \legacy_if:nT { @newlist } { \@noitemerr }
-        \legacy_if:nTF { @nobreak }
 %    \end{macrocode}
-%    We are not resetting \texttt{@nobreak} here as it should also
+%    If \texttt{@nobreak} is true we should not add a
+%    \cs{@beginparpenalty} but instead add a penalty of \texttt{10000}
+%    using \cs{addpenalty} so that previous glue is seen by following
+%    glue. Unfortunately, the kernel definition of \cs{addpenalty}
+%    does nothing if \texttt{@nobreak} is true, which is not quite
+%    right: if there was no previous \cs{nobreak} already (most of the
+%    time there is, but not always) then any following glue introduces
+%    a break point! The new implementation of \cs{addpenalty}
+%    (currently still in \texttt{latex-lab-sec-template.dtx})
+%    therefore always adds a penalty and in case of \texttt{@nobreak}
+%    being true it adds \texttt{10000} instead of the requested
+%    one. This means we can simply use \cs{addpenalty} here and still
+%    get \texttt{@nobreak} honored.
+%  \changes{v1.0y}{2026/11/18}{Prevent break if following a runin heading.
+%      Also, improve the logic how vertical spacing is added
+%      before the block (github/140)}
+%    \begin{macrocode}
+        \addpenalty \@beginparpenalty
+%    \end{macrocode}
+%    However, we need to explicitly test for \texttt{@nobreak} to add
+%    the right skip, and
+%    we are not resetting \texttt{@nobreak} here as it should also
 %    apply to the upcoming item.
 %    \begin{macrocode}
-          { \addpenalty{ 10000 }
-            \addvspace{ \skip_eval:n{\@outerparskip-\parsep} }
+        \legacy_if:nTF { @nobreak }
+          { \addvspace{ \skip_eval:n{\@outerparskip-\parsep} } }
+%    In case you are wondering why we don't use \cs{addvspace} twice
+%    as it was done originally: we need to keep the 
+%    glues separate, because the first glue value is the one we
+%    need to compare any earlier glue with. The next one in contrast
+%    is there to cancel the following \cs{parskip}.
+%    \begin{macrocode}
+          { \adddoublevspace{ \l_@@_effective_top_skip
+                                 + \@outerparskip      }
+                            { - \parsep }
           }
-          { \addpenalty \@beginparpenalty
-            \addvspace { \skip_eval:n { \l_@@_effective_top_skip +
-                                        \@outerparskip } }
-            \addvspace { - \parsep }
-          }
-     }
+      }
 }
 %    \end{macrocode}
 % \end{template}
 %
 %
+%  \begin{macro}{\adddoublevspace}
+%    
+%    \begin{macrocode}
+\protected\def\adddoublevspace #1#2 {
+  \ifhmode \ifinner \@LRmoderr \else \par \fi \fi
+  \if@minipage\else
+    \l_tmpa_skip \lastskip 
+    \skip_if_eq:nnTF \l_tmpa_skip \z@
+      { \skip_vertical:n { #1 + #2 } }
+      {
+        \skip_set:Nn \l_tmpb_skip {#1}
+        \@xadddoublevskip {#2}
+      }
+  \fi
+}
+%    \end{macrocode}
+%    
+%    \begin{macrocode}
+\def\@xadddoublevskip #1 {
+  \ifdim\l_tmpa_skip<\l_tmpb_skip
+    \skip_vertical:n { -\l_tmpa_skip }
+    \skip_vertical:n { \l_tmpb_skip + #1 }
+  \else
+    \ifdim\l_tmpb_skip<\z@
+      \ifdim\l_tmpa_skip<\z@
+      \else
+        \skip_add:Nn \l_tmpb_skip { \l_tmpa_skip + #1 }
+        \skip_if_eq:nnF \l_tmpa_skip \l_tmpb_skip
+          { \skip_vertical:n { -\l_tmpa_skip }
+            \vskip \l_tmpb_skip
+          }
+      \fi
+    \else
+      \skip_set:Nn \l_tmpb_skip { \l_tmpa_skip + #1 }
+        \skip_if_eq:nnF \l_tmpa_skip \l_tmpb_skip
+          { \skip_vertical:n { -\l_tmpa_skip }
+            \vskip \l_tmpb_skip
+          }
+    \fi
+  \fi
+}
+%    \end{macrocode}
+%  \end{macro}
+%  
+%  
+%  \begin{macro}{\addvspace}
+%    Compared to the original in \LaTeXe{} there is only one change:
+%    we do test against \cs{c_zero_skip} in order to catch cases where
+%    only the plus or minus parts have a non-zero value.
+%    \begin{macrocode}
+\protected\def\addvspace # 1{%
+  \ifhmode \ifinner \@LRmoderr \else \par \fi \fi
+  \if@minipage\else
+    \l_tmpa_skip \lastskip 
+    \skip_if_eq:nnTF \l_tmpa_skip \c_zero_skip
+      { \@vspace@calcify{#1} }
+      { \setlength\l_tmpb_skip{#1}
+        \@xaddvskip
+      }
+  \fi
+}
+%    \end{macrocode}
+%    
+%    \begin{macrocode}
+\def\@xaddvskip{
+  \ifdim\l_tmpa_skip<\l_tmpb_skip
+    \vskip-\l_tmpa_skip
+    \vskip\l_tmpb_skip
+  \else
+    \ifdim\l_tmpb_skip<\z@
+      \ifdim\l_tmpa_skip<\z@
+      \else
+        \advance\l_tmpb_skip\l_tmpa_skip
+        \vskip-\l_tmpa_skip
+        \vskip \l_tmpb_skip
+      \fi
+    \fi
+  \fi
+}
+%    \end{macrocode}
+%  \end{macro}
+%  
 %
 %
 %
@@ -5076,16 +5289,9 @@
 %
 %
 % \begin{template}{item std}
-%   The item template has one hidden key \key{label} which is not available on the
-%    template for setting because it is only used to receive any
-%    optional data passed to the \tn{item} command. We therefore
-%    declare it with \cs{keys_define:nn} and ensure that the optional
-%    argument data to \tn{item} (if it is not a key/value list
-%    already) is passed to this \key{label} key.
-%    \begin{macrocode}
-\keys_define:nn { template/item/std }
-                { label .tl_set:N = \l_@@_label_given_tl }
-%    \end{macrocode}
+%    The item template expects that \cs{l_@@_label_given_tl} already
+%    holds the label data from the optional argument or \cs{NoValue}
+%    if none was present.
 %
 % \fmi{alignment is mostly wrong (test short medium and multiline
 % labels)}
@@ -5128,7 +5334,7 @@
   }
 %    \end{macrocode}
 % Then typeset the label at its natural width by applying
-% \cs{@@_make_label_box:n} to the label given or to a label constructed
+% \cs{@@_make_label_box:nn} to the label given or to a label constructed
 % from the counter.  If it is boxed and reasonably short, add padding to
 % make it at least of size \tn{labelwidth}, then add another layer of
 % box.  This way, when we unpack it in \cs{g_@@_labels_box} it correctly
@@ -5139,14 +5345,6 @@
                               argument:~ \exp_not:n{|#1|}}
 %    \end{macrocode}
 %    
-%    First deal with the key--value input, which in particular may
-%    provide a value for the label (the usual optional argument of
-%    \tn{item}). For this we set \cs{l_@@_label_given_tl} to
-%    \cs{c_novalue_tl} so that we can identify if an optional argument
-%    was given.
-%    \begin{macrocode}
-    \tl_set_eq:NN \l_@@_label_given_tl \c_novalue_tl
-%    \end{macrocode}
 %    First we evaluate and set any keys specified on the list
 %    environment by calling
 %    \cs{@@_evaluate_saved_user_keys:nn}. This generates an error if
@@ -5180,7 +5378,6 @@
 %    is still equal to \cs{c_novalue_tl} and so we can distinguish
 %    that from \verb=\item[]=.
 %
-%    \fmi{next line needs checking after NoValue implementation was changed}
 %    \begin{macrocode}
     \tl_if_novalue:oTF \l_@@_label_given_tl
 %    \end{macrocode}
@@ -5191,23 +5388,23 @@
         \bool_if:NTF \l_@@_item_compatibility_bool   % not sure that
                                                      %  conditional
                                                      %  makes sense
-          { \@@_make_label_box:n { \MakeLinkTarget[\@listctr]{}%
-                                   \@itemlabel } } % TODO ?
-          { \@@_make_label_box:n { \MakeLinkTarget[\@listctr]{}%
-                                   \@@_counter_label:n { \@listctr } } }
+          { \@@_make_label_box:nn { \MakeLinkTarget[\@listctr]{} }
+                                  \@itemlabel                           }
+          { \@@_make_label_box:nn { \MakeLinkTarget[\@listctr]{} }
+                                  { \@@_counter_label:n { \@listctr } } }
       }
 %    \end{macrocode}
 % \changes{v0.9c}{2025/05/17}{Add \cs{MakeLinkTarget}, tagging issue \#840}
 %    \begin{macrocode}
       { \@@_debug_typeout:n{item~ with~ optional}
-        \@@_make_label_box:n {
-          \MakeLinkTarget [\l_@@_env_name_tl]{}
+        \@@_make_label_box:nn
+           { \MakeLinkTarget [\l_@@_env_name_tl]{}
 %    \end{macrocode}
 % \changes{1.0m}{2026-09-08}{Execute the label-ref function to allow special labeling}
 %    \begin{macrocode} 
-          \exp_args:No\@@_label_ref:n {\l_@@_label_given_tl}       
+             \exp_args:No\@@_label_ref:n {\l_@@_label_given_tl}       
+           }
           \l_@@_label_given_tl
-        }
         \exp_args:No\@@_label_ref:n {\l_@@_label_given_tl}
       }
     \bool_if:nT
@@ -5345,28 +5542,51 @@
 %    \end{macrocode}
 % \end{variable}
 %
-% \begin{macro}{\@@_make_label_box:n, \@@_label_format:e}
+% \begin{macro}{\@@_make_label_box:nn}
 %   Make one label, wrapped in \cs{@@_label_format:n}, with an
 %   appropriate \tn{strut} and possibly \tn{makelabel} in compatibility
-%   mode (used for the \env{list} environment).
+%   mode (used for the \env{list} environment). The first argument
+%    receives a \cs{MakeLinkTarget} specification and is handled
+%    separately to \texttt{\#2} containing the label data (which is
+%    passed to \cs{makelabel} in the legacy case).
+%  \changes{v1.0z}{2026/11/24}{Use two arguments to place
+%    \cs{MakeLinkTarget} outside the label data (tagging/1731)}
 %    \begin{macrocode}
-\cs_new_protected:Npn \@@_make_label_box:n #1
+\cs_new_protected:Npn \@@_make_label_box:nn #1#2
   { \hbox_set:Nn \l_@@_one_label_box
 %    \end{macrocode}
 %    If we do tagging then the contents of this box may need to be
 %    wrapped into a structure, e.g., \struct{Lbl}.
 %    \begin{macrocode}
       { \tag_socket_use:nnn {block/list/label}{}
-          { \@@_label_format:n
-              { \bool_if:NT \l_@@_label_strut_bool { \strut }
-                \bool_if:NTF \l_@@_legacy_support_bool
-                             \makelabel
-                             \use:n 
-                     {#1}
-              }
+          {
 %    \end{macrocode}
-%    And what gets opened also needs closing:
+%    We start by making sure that \cs{parbox} and \env{minipage} do
+%    not tag inner paragraphs as \struct{semantic-para} and
+%    \struct{text-block} as that is not allowed in a label.
+%  \changes{v1.0z}{2026/11/24}{Render \cs{parbox} and \env{minipage}
+%    harmless when doing tagging (tagging/1731)}
 %    \begin{macrocode}
+            \AssignTaggingSocketPlug{parbox/before}{noop}
+            \AssignTaggingSocketPlug{minipage/before}{noop}
+            \AssignTaggingSocketPlug{parbox/after}{noop}
+            \AssignTaggingSocketPlug{minipage/after}{noop}
+            \AssignTaggingSocketPlug{para/restore}{noop}
+            \tagpdfparaOff
+%    \end{macrocode}
+%    Inside \cs{@@_label_format:n} first add a strut, then the
+%    \cs{MakeLinkTarget} (in \texttt{\#1}), then a hook to add
+%    potentially more such targets and only then process the label
+%    data, either with \cs{makelabel} (in legacy mode) or simply directly.
+%    \begin{macrocode}
+            \@@_label_format:n
+               { \bool_if:NT \l_@@_label_strut_bool { \strut }
+                 #1
+                 \hook_use:n {item/label}
+                 \bool_if:NTF \l_@@_legacy_support_bool
+                     { \makelabel {#2} }
+                     {#2}
+               }
           }
       }
   }
@@ -5523,19 +5743,30 @@
 %
 %
 %
-%  \begin{hookdecl}{item/before,item/after}
+%  \begin{hookdecl}{item/before,item/after,item/label}
 %
-%    We provide hooks at the begin and the end of an item.  The before
-%    hook is just after the tagging code opens the LI structure (if
-%    tagging is active).  The after hook is just before the tagging
-%    code closes the LI structure. The hooks are executed in vmode.
-%    In the item/before hook no typesetting should be done. It is
-%    possible to add content in the item/after but for correct tagging
-%    it must be wrapped in an \struct{LBody} structure (e.g., with
-%    \verb+tag=\UseStructureName{block/list/body}+).
+%    We provide hooks at the begin and the end of an item and when
+%    typesetting the item label.  The before hook is just after the
+%    tagging code opens the LI structure (if tagging is active). It
+%    receives the raw label data as an argument (i.e., the
+%    \texttt{label=} value or the whole optional argument if it is
+%    present but contains no comma list). This is passed in a token
+%    list variable to the hook, so it might need one level of
+%    expansion, for example, to check it against \cs{NoValue}.
+%
+%    The after hook is processed, just before the tagging code closes
+%    the LI structure. Both hooks are executed in vmode (and should
+%    remain there).In the item/before hook no typesetting should be
+%    done. It is possible to add content in the item/after but for
+%    correct tagging it must be wrapped in an \struct{LBody} structure
+%    (e.g., with \verb+tag=\UseStructureName{block/list/body}+). The
+%    \hook{item/label} is processed just after the \cs{MakeLinkTarget}
+%    when typesetting the label.
+%  \changes{v1.0z}{2026/11/24}{Add a \texttt{item/label} hook (tagging/1731)}
 %    \begin{macrocode}
-\NewHook{item/before}
+\NewHookWithArguments{item/before}{1}
 \NewHook{item/after}
+\NewHook{item/label}
 %    \end{macrocode}
 %  \end{hookdecl}
 %
@@ -5570,12 +5801,56 @@
 %    \begin{macrocode}
           \if@endpe \par \fi
 %    \end{macrocode}
+%    We now take a look at the content of the optional argument and
+%    set up two variables: \cs{l_@@_item_keys_tl} (the keys that we
+%    need to pass to the label instance)  and \cs{l_@@_label_given_tl}
+%    (the label data from the optional argument or given as
+%    \texttt{label=...} there).
+%  \changes{v1.0z}{2026/11/24}{Simplify \cs{item} parsing (tagging/1731)}
+%    \begin{macrocode}
+          \tl_if_novalue:nTF {#1}
+%    \end{macrocode}
+%    If there was no optional argument then we have no keys to pass
+%    and the data is \cs{NoValue} (we use \cs{tl_set_eq:NN} so have to
+%    assign the internal form).
+%    \begin{macrocode}
+            { \tl_clear:N \l_@@_item_keys_tl
+              \tl_set_eq:NN \l_@@_label_given_tl \c_novalue_tl
+            }
+%    \end{macrocode}
+%    Otherwise we have to distinguish between an empty optional
+%    argument (but present) and one with a key value list inside.
+%    \begin{macrocode}
+            { \tl_if_blank:nTF {#1}
+%    \end{macrocode}
+%    If empty we set both variables to empty.
+%    \begin{macrocode}
+              { \tl_clear:N \l_@@_item_keys_tl
+                \tl_clear:N \l_@@_label_given_tl
+              }
+%    \end{macrocode}
+%    Otherwise, we process the list with \cs{keys_set_known:nnN}. That
+%    puts all key values except for \texttt{label=...} in
+%    \cs{l_@@_item_keys_tl} and the data from \key{label}  if present into
+%    \cs{l_@@_label_given_tl}. To handle the case that there was no
+%    \key{label} key, we preset that variable again to \cs{NoValue}.
+%    \begin{macrocode}
+              { \tl_set_eq:NN \l_@@_label_given_tl \c_novalue_tl
+                \keys_set_known:nnN {template/item/std} { #1 } \l_@@_item_keys_tl
+              }
+            }
+          \template_debug_typeout:n{ \exp_not:N \item receives~
+                                     label={\exp_not:V \l_@@_label_given_tl} }
+%          \typeout{--input-->\exp_not:n {#1} }
+%          \typeout{==given==>\exp_not:V \l_@@_label_given_tl }
+%          \typeout{==keys===>\exp_not:V \l_@@_item_keys_tl   }
+%    \end{macrocode}
 %    
 %    \begin{macrocode}
           \legacy_if:nTF { @newlist }
             {
               \__kernel_list_item_begin:
-              \hook_use:n{item/before}
+              \hook_use:nnw{item/before}{1}\l_@@_label_given_tl
 %    \end{macrocode}
 %    The first item of a list also has to change the \texttt{@newlist} switch.
 %  \changes{v0.8q}{2024/09/02}{Set \texttt{@newlist} to false after
@@ -5585,25 +5860,13 @@
             }
             { \@@_inter_item: }
 %    \end{macrocode}
-%    To avoid unnecessary key/val processing we make a quick check if
-%    there was an optional argument.
+%    The keys for the instance are in \cs{l_@@_item_keys_tl} so we
+%    pass its content to \cs{@@_item_instance:n}
 %    \begin{macrocode}
-          \tl_if_novalue:nTF {#1}          % avoids reparsing label={}
-            { \@@_item_instance:n { } }
-%    \end{macrocode}
-%    If there was an optional argument but it was empty we interpret
-%    it as a request to use an empty label and not as an empty key/val
-%    list.
-%  \changes{v0.8q}{2026/08/27}{Treat empty optional \cs{item}
-%    argument as an empty label (tagging/1557)}
-%    \begin{macrocode}
-            { \tl_if_blank:nTF {#1}
-                { \@@_item_instance:n { label={} } }
-                { \@@_item_instance:n {#1} }
-            }
+          \exp_args:No \@@_item_instance:n \l_@@_item_keys_tl
 %    \end{macrocode}
 %    The \insttype{item} instance puts the item label into
-%    \cs{g_@@_label_standalone_bool} ready to be placed later. To make
+%    \cs{g_@@_labels_box} ready to be placed later. To make
 %    that happen we need to signal that by setting the legacy switch
 %    \texttt{@inlabel} to true. However, if this is a label that
 %    should be always placed \enquote{standalone} we instead typeset it
@@ -5630,6 +5893,22 @@
 % \end{macro}
 %
 %
+%  \begin{macro}{\l_@@_item_keys_tl,\l_@@_label_given_tl}
+%    Declare the two variables we used above.
+%    \begin{macrocode}
+\tl_new:N \l_@@_item_keys_tl
+%    \end{macrocode}
+%    To make the \cs{keys_set_known:nnN} used above work we need to
+%    define a \cs{label} key to set \cs{l_@@_label_given_tl} if
+%    present. We therefore declare it with \cs{keys_define:nn}. This
+%    implicitly also declares the variable.
+%    \begin{macrocode}
+\keys_define:nn { template/item/std }
+                { label .tl_set:N = \l_@@_label_given_tl }
+%    \end{macrocode}
+%  \end{macro}
+%
+%
 % \begin{macro}{\@@_inter_item:}
 %   Between items.  If the previous item had no content then we need to
 %   trigger \tn{everypar}. Otherwise we simply close the previous item
@@ -5652,7 +5931,7 @@
   \hook_use:n{item/after}
   \__kernel_list_item_end:
   \__kernel_list_item_begin:
-  \hook_use:n{item/before}
+  \hook_use:nnw{item/before}{1}\l_@@_label_given_tl
 %    \end{macrocode}
 %
 %    \begin{macrocode}
