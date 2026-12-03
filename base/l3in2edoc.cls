@@ -86,4 +86,29 @@
   }
 % Match ltxdoc formatting of \meta (l3doc adds a \texttt)
 \RenewDocumentCommand{\meta}{m}{\__codedoc_meta:n{#1}}
+
+% tag \cmd, \cs, and \tn as <Code>
+\DeclareDocumentCommand \cmd { O{} m }
+  {
+    \mode_leave_vertical:
+    \UseTaggingSocket{inline/begin}{tag=\UseStructureName{text/verb}}
+    \__codedoc_cmd:no {#1} { \token_to_str:N #2 }
+    \UseTaggingSocket{inline/end}
+  }
+\DeclareDocumentCommand \cs { O{} m }
+  {
+    \mode_leave_vertical:
+    \UseTaggingSocket{inline/begin}{tag=\UseStructureName{text/verb}}
+    \__codedoc_cmd:no {#1} { \c_backslash_str #2 }
+    \UseTaggingSocket{inline/end}
+  }
+\DeclareDocumentCommand \tn { O{} m }
+  {
+    \mode_leave_vertical:
+    \UseTaggingSocket{inline/begin}{tag=\UseStructureName{text/verb}}
+    \__codedoc_cmd:no
+      { module = TeX , replace = false , #1 }
+      { \c_backslash_str #2 }
+    \UseTaggingSocket{inline/end}
+  }
 \ExplSyntaxOff
