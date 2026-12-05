@@ -5,7 +5,8 @@
 -- Identify the bundle and module
 module = "base"
 bundle = ""
-concurrency = 2
+concurrency = 4
+forcecheckruns = true
 
 -- CTAN's name for this is a bit different from ours
 ctanpkg = "latex-base"
