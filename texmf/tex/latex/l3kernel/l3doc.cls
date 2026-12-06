@@ -20,7 +20,7 @@
 %% 
 %% File: l3doc.dtx
 \RequirePackage{calc}
-\ProvidesExplClass{l3doc}{2026-09-09}{}
+\ProvidesExplClass{l3doc}{2026-12-02}{}
   {L3 Experimental documentation class}
 \clist_new:N \g_docinput_clist
 \seq_new:N \g_doc_functions_seq
@@ -465,8 +465,8 @@
   { \HDorg@theCodelineNo }
   { \textcolor[gray]{0.5} { \sffamily\tiny\arabic{CodelineNo} } }
 \fvset{gobble=2}
-\cs_gset_eq:NN \verbatim \Verbatim
-\cs_gset_eq:NN \endverbatim \endVerbatim
+\RenewEnvironmentCopy{verbatim}{Verbatim}
+\RenewEnvironmentCopy{verbatim*}{Verbatim*}
 \cs_set_protected:Npn \ifnot@excluded
   {
     \exp_args:Nee \expanded@notin
@@ -1775,7 +1775,7 @@
   { \bool_gset_false:N \g__codedoc_typeset_implementation_bool }
 \DeclareDocumentCommand \AlsoImplementation { }
   { \bool_gset_true:N \g__codedoc_typeset_implementation_bool }
-\DeclareDocumentCommand \StopEventually { m }
+\DeclareDocumentCommand \StopEventually { +m }
   {
     \bool_if:NTF \g__codedoc_typeset_implementation_bool
       {
