@@ -15,8 +15,8 @@
 %
 %    https://github.com/latex3/latex2e/issues
 %
-\def\ltlabtbldate{2026-09-24}
-\def\ltlabtblversion{0.85v}
+\def\ltlabtbldate{2026-12-09}
+\def\ltlabtblversion{0.85w}
 %<*driver>
 \DocumentMetadata{tagging=on,pdfstandard=ua-2}
 \documentclass[kernel]{l3in2edoc}
@@ -226,8 +226,9 @@
 % with more than one header row or column are probably not pdf/UA conformant as the headers array in
 % the cells is missing.
 %
-% \item A \pkg{longtable} \cs{caption} is currently simply formatted as a multicolumn and
-% not tagged as a \texttt{Caption} structure.
+% \item A \pkg{longtable} \cs{caption} is formatted as a multicolumn, but tagged as a
+% \texttt{Caption} structure in place of the row. If a package such as \pkg{caption}
+% redefines \cs{LT@makecaption}, the caption is tagged as a row with one cell.
 %
 % \item The \pkg{caption} package will quite probably break the \pkg{longtable} caption.
 %
@@ -269,9 +270,6 @@
 %  \item Cells need an \texttt{Headers} array.
 %
 %  \item Row spans should be supported (but perhaps need syntax support)
-%
-%  \item Longtable captions should be properly supported.
-%
 %
 %  \item More packages must be tested.
 %  \end{itemize}
@@ -329,6 +327,21 @@
 \tl_new:N  \l_@@_rowattribute_tl
 \tl_set:Nn \l_@@_rowattribute_tl {}
 %    \end{macrocode}
+% \begin{macro}
+%   {\g_@@_LT@caption_bool,\g_@@_LT@caption_cell_bool,\g_@@_LT@caption_used_bool}
+%    The first boolean is set between the rows of a \env{longtable} if the
+%    next row contains a caption. It is reset at the begin of the caption,
+%    i.e., after the begin of the row and the cell. The second boolean is set
+%    from the begin to the end of the cell with the caption. The third
+%    boolean records that the table already has a \texttt{Caption}: a table
+%    can have at most one.
+%    \begin{macrocode}
+\bool_new:N \g_@@_LT@caption_bool
+\bool_new:N \g_@@_LT@caption_cell_bool
+\bool_new:N \g_@@_LT@caption_used_bool
+%    \end{macrocode}
+% \end{macro}
+%
 % Variable to store cell info like which cell must be skipped when tagging multirows.
 %    \begin{macrocode}
 \prop_new:N\g_@@_untagged_cells_prop
@@ -384,8 +397,13 @@
 %    \begin{macrocode}
     \@@_show_curr_cell_data:
 %    \end{macrocode}
-% We test if the cell should be tagged at all.
+% The cell with the caption of a \env{longtable} is not tagged, the caption
+% tags its content itself, see \cs{@@_patch_LT@makecaption}.
+% Otherwise, we test if the cell should be tagged at all.
 %    \begin{macrocode}
+    \bool_if:NTF \g_@@_LT@caption_bool
+      { \bool_gset_true:N \g_@@_LT@caption_cell_bool }
+      {
     \@@_if_tag_cell:nnT {\g_@@_row_int } { \g_@@_col_int }
       {
 %    \end{macrocode}
@@ -422,6 +440,7 @@
           }
         \tag_mc_begin:n{}
       }
+      }
   }
 %    \end{macrocode}
 % \end{plugdecl}
@@ -430,10 +449,14 @@
 %    \begin{macrocode}
 \NewTaggingSocketPlug{tbl/cell/end}{TD}
   {
-    \@@_if_tag_cell:nnT {\g__tbl_row_int } { \g__tbl_col_int }
+    \bool_if:NTF \g_@@_LT@caption_cell_bool
+      { \bool_gset_false:N \g_@@_LT@caption_cell_bool }
       {
-        \tag_mc_end:
-        \tag_struct_end:
+        \@@_if_tag_cell:nnT {\g__tbl_row_int } { \g__tbl_col_int }
+          {
+            \tag_mc_end:
+            \tag_struct_end:
+          }
       }
   }
 %    \end{macrocode}
@@ -486,15 +509,35 @@
 % \end{plugdecl}
 %
 % \begin{plugdecl}{TR}
+%    A row with the caption of a \env{longtable} is tagged as
+%    \texttt{Caption}. It remains a kid of the table in the position of the
+%    row, so that the code in \texttt{tbl/longtable/finalize}, which moves or
+%    hides rows of the head and foot, handles it like the other rows. Only
+%    the first caption of a table is tagged in this way, further captions
+%    remain rows. In the usual setup with a caption in the first head and a
+%    caption in the head, the head is hidden.
 %    \begin{macrocode}
 \NewTaggingSocketPlug{tbl/row/begin}{TR}
   {
     \seq_gclear:N \g_@@_struct_cur_seq
-    \tag_struct_begin:n
-     {
-       tag            =\l_@@_rowtag_tl,
-       attribute-class=\l_@@_rowattribute_tl
-     }
+    \bool_if:NT \g_@@_LT@caption_bool
+      {
+        \bool_if:NTF \g_@@_LT@caption_used_bool
+          { \bool_gset_false:N \g_@@_LT@caption_bool }
+          { \bool_gset_true:N \g_@@_LT@caption_used_bool }
+      }
+    \bool_if:NTF \g_@@_LT@caption_bool
+      {
+        \tag_struct_begin:n
+          { tag = \UseStructureName{float/table/caption} }
+      }
+      {
+        \tag_struct_begin:n
+         {
+           tag            =\l_@@_rowtag_tl,
+           attribute-class=\l_@@_rowattribute_tl
+         }
+      }
    \seq_gput_right:Ne \g_@@_struct_rows_seq { \tag_get:n {struct_num} }
   }
 %    \end{macrocode}
@@ -588,6 +631,7 @@
 %    \begin{macrocode}
 \NewTaggingSocketPlug{tbl/longtable/init}{Table}
  {
+   \bool_gset_false:N \g_@@_LT@caption_used_bool
    \seq_gclear:N\g_@@_struct_rows_seq
    \seq_gclear:N\g_@@_struct_cells_seq
    \seq_gclear:N\g_@@_struct_cur_seq
@@ -1411,9 +1455,20 @@
 % \begin{macro}{\@@_patch_\LT@makecaption}
 %     This patch is quite similar to the one for LaTeX's \cs{@makecaption}
 %     we also have to change the parbox sockets.
+%
+%     \cs{LT@makecaption} is only used by \cs{LT@caption} after its
+%     \cs{noalign}, i.e., between two rows, so we can use another
+%     \cs{noalign} to tell the row and cell sockets that the next row
+%     contains a caption. In the cell, we reset the boolean before the
+%     content, in case the table tagging has been disabled and the sockets
+%     haven't seen it.
+% \changes{0.85w}{2026-12-09}{Tag the caption of a \texttt{longtable} as
+%    \texttt{Caption} rather than as a row (tagging/1764)}
 %    \begin{macrocode}
 \def\@@_patch_LT@makecaption#1#2#3{%
+  \noalign{\bool_gset_true:N \g_@@_LT@caption_bool}%
   \LT@mcol\LT@cols c{%
+    \bool_gset_false:N \g_@@_LT@caption_bool
     \AssignTaggingSocketPlug{parbox/before}{noop}
     \AssignTaggingSocketPlug{parbox/after}{noop}
     \hbox to\z@{\hss\parbox[t]\LTcapwidth{%
@@ -1422,12 +1477,45 @@
     \sbox\@tempboxa{#1{#2:~}#3}%
     \tag_resume:n{caption}
     \ifdim\wd\@tempboxa>\hsize
-      #1{#2:~}#3%
+      \@@_LT@caption_content:nnn{#1}{#2}{#3}%
     \else
-      \hbox to\hsize{\hfil#1{#2:~}#3\hfil}%
+      \hbox to\hsize{\hfil\@@_LT@caption_content:nnn{#1}{#2}{#3}\hfil}%
     \fi
     \endgraf\vskip\baselineskip}%
   \hss}}}
+%    \end{macrocode}
+% \end{macro}
+%
+% \begin{macro}{\@@_LT@caption_content:nnn}
+%     The content of the caption: like in the caption of a float, the label
+%     is tagged as \texttt{Lbl} and the text as a paragraph. The arguments are
+%     those of \cs{LT@makecaption}: |#1| is \cs{@gobble} for a caption without
+%     a label and \cs{@firstofone} otherwise. A caption wider than
+%     \cs{hsize} is typeset as a paragraph, so we disable the paragraph
+%     tagging. If the cell sockets haven't seen the caption because the table
+%     tagging has been disabled, the content is typeset as before.
+%    \begin{macrocode}
+\cs_new_protected:Npn \@@_LT@caption_content:nnn #1#2#3
+  {
+    \bool_if:NTF \g_@@_LT@caption_cell_bool
+      {
+        \tagpdfparaOff
+        #1
+          {
+            \tag_struct_begin:n { tag = \UseStructureName{float/table/label} }
+            \tag_mc_begin:n { }
+            #2:~
+            \tag_mc_end:
+            \tag_struct_end:
+          }
+        \tag_struct_begin:n { tag = \UseStructureName{para/textblock} }
+        \tag_mc_begin:n { }
+        #3
+        \tag_mc_end:
+        \tag_struct_end:
+      }
+      { #1{#2:~}#3 }
+  }
 %    \end{macrocode}
 % \end{macro}
 %
