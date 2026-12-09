@@ -364,6 +364,9 @@ luacmd('tex_Ucharcat:D', function()
     cprint(catcode, utf8_char(charcode))
   end
 end, 'global')
+luacmd('tex_byte:D',function()
+    put_next(token_new(0x110000 + scan_int(), 12))
+  end,'global')
 luacmd('tex_filesize:D', function()
   local size = filesize(scan_string())
   if size then write(size) end

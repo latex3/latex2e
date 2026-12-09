@@ -125,10 +125,3 @@ if pdfmanagement_active and luaotfload and luaotfload.set_transparent_colorstack
   end, 'l3opacity')
 end
 -- File: l3backend-pdf.dtx
-luatexbase.new_luacommand(
-  '__pdf_backend_object_stream_generate:w',
-  function()
-    token.put_next(token.new(0x110000 + token.scan_int(), 12))
-  end,
-  'global'
-)
