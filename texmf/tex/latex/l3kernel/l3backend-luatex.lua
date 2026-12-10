@@ -6,6 +6,7 @@
 --
 -- l3backend-color.dtx  (with options: `lua')
 -- l3backend-opacity.dtx  (with options: `lua')
+-- l3backend-pdf.dtx  (with options: `lua')
 -- 
 -- Copyright (C) 2023-2026 The LaTeX Project
 -- 
@@ -123,3 +124,4 @@ if pdfmanagement_active and luaotfload and luaotfload.set_transparent_colorstack
     return '/' .. result .. ' gs'
   end, 'l3opacity')
 end
+-- File: l3backend-pdf.dtx
