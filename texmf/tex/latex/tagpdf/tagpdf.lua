@@ -90,6 +90,7 @@ functions
 
 local mctypeattributeid  = luatexbase.new_attribute ("g__tag_mc_type_attr")
 local mccntattributeid   = luatexbase.new_attribute ("g__tag_mc_cnt_attr")
+local mcuntaggedattribute  = luatexbase.new_attribute ("l__tag_untagged_attr")
 local structnumattributeid   = luatexbase.new_attribute ("g__tag_structnum_attr")
 local iwspaceOffattributeid = luatexbase.new_attribute ("g__tag_interwordspaceOff_attr")
 local iwspaceattributeid = luatexbase.new_attribute ("g__tag_interwordspace_attr")
@@ -130,6 +131,7 @@ local KERN           = node.id("kern")
 local PENALTY        = node.id("penalty")
 local LOCAL_PAR      = node.id("local_par")
 local MATH           = node.id("math")
+local WHATSIT        = node.id("whatsit")
 
 local NEXT = next
 local explicit_disc = 1
@@ -559,12 +561,13 @@ local function __tag_space_chars_shipout (box)
          __tag_space_chars_shipout (n)
       elseif n.id == VLIST then -- enter the vlist
          __tag_space_chars_shipout (n)
-      elseif n.id == GLUE then
+      elseif n.id == GLUE or n.id== WHATSIT then
         if ltx.__tag.trace.showspaces and spaceattr==1  then
           __tag_show_spacemark (head,n,"0 1 0")
         end
         if spaceattr==1  then
           local space
+          local spaceglue
           local space_char = node.copy(default_space_char)
           local curfont    = nodegetattribute(n,iwfontattributeid)
           __tag_log ("INFO SPACE-FUNCTION-FONT: ".. tostring(curfont),3)
@@ -575,7 +578,14 @@ local function __tag_space_chars_shipout (box)
             space_char.font=curfont
           end
           head, space = node.insert_before(head, n, space_char) --
-          n.width     = n.width - space.width
+          if n.width then
+            n.width     = n.width - space.width
+          else
+            local glue_node = nodenew("glue",0)
+            glue_node.width = -space.width
+            head, spaceglue = node.insert_before(head, n, glue_node) --
+            spaceglue.attr = n.attr
+          end
           space.attr  = n.attr
         end
       end
@@ -779,17 +789,31 @@ function ltx.__tag.func.mark_page_elements (box,mcpagecnt,mccntprev,mcopen,name,
        end
        mcopen = mcopen + 1
       else
+       local untagged  = nodegetattribute(n,mcuntaggedattribute)
        if tagunmarkedbool.mode == truebool.mode then
         __tag_log("INFO TAG-NOT-TAGGED: this has not been tagged, using artifact",2)
-        box.list = __tag_insert_bmc_node (box.list,n,"Artifact")
-        mcopen = mcopen + 1
+        if untagged then
+          __tag_log("INFO TAG-IGNORED: this bmc/emc has not been tagged",2)
+        else
+          box.list = __tag_insert_bmc_node (box.list,n,"Artifact")
+          mcopen = mcopen + 1
+        end
        else
         __tag_log("WARN TAG-NOT-TAGGED: this has not been tagged",1)
        end
       end
       mccntprev = mccnt
-     end
-    end -- end if
+     else
+        -- check if that can happen!
+        local untagged  = nodegetattribute(n,mcuntaggedattribute)
+        if untagged and mcopen~=0 then
+          __tag_log("INFO TAG-IGNORED: closing emc before untagged bmc/emc",2)
+          box.list=__tag_insert_emc_node (box.list,n)
+          mcopen = mcopen - 1
+          -- check what happens if there is more than one untagged
+        end
+     end -- end if mccnt~=mccntprev then
+    end -- end if n.id == HLIST
   end -- end for
   if head then
     mccnthead, mctypehead,taghead = __tag_get_mc_cnt_type_tag (head)
