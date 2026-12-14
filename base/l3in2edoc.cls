@@ -4,7 +4,7 @@
 %
 % None of this is meant to stay, so this class is not supposed to be used outside of the kernel documentation!
 % It may get incompatible updates and it will vanish again, eventually.
-\ProvidesClass{l3in2edoc}[2026-11-17 v1.0d Internal LaTeX documentation class based on l3doc]
+\ProvidesClass{l3in2edoc}[2026-12-03 v1.0e Internal LaTeX documentation class based on l3doc]
 
 \LoadClassWithOptions{l3doc}
 
@@ -86,4 +86,29 @@
   }
 % Match ltxdoc formatting of \meta (l3doc adds a \texttt)
 \RenewDocumentCommand{\meta}{m}{\__codedoc_meta:n{#1}}
+
+% tag \cmd, \cs, and \tn as <Code>
+\DeclareDocumentCommand \cmd { O{} m }
+  {
+    \mode_leave_vertical:
+    \UseTaggingSocket{inline/begin}{tag=\UseStructureName{text/verb}}
+    \__codedoc_cmd:no {#1} { \token_to_str:N #2 }
+    \UseTaggingSocket{inline/end}
+  }
+\DeclareDocumentCommand \cs { O{} m }
+  {
+    \mode_leave_vertical:
+    \UseTaggingSocket{inline/begin}{tag=\UseStructureName{text/verb}}
+    \__codedoc_cmd:no {#1} { \c_backslash_str #2 }
+    \UseTaggingSocket{inline/end}
+  }
+\DeclareDocumentCommand \tn { O{} m }
+  {
+    \mode_leave_vertical:
+    \UseTaggingSocket{inline/begin}{tag=\UseStructureName{text/verb}}
+    \__codedoc_cmd:no
+      { module = TeX , replace = false , #1 }
+      { \c_backslash_str #2 }
+    \UseTaggingSocket{inline/end}
+  }
 \ExplSyntaxOff
