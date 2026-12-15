@@ -57,7 +57,7 @@ Latin Modern fonts in the test files.
 
 Upfront we should probably stress that 'deficiencies' in the design
 of the standard document classes (`article`, `report` and `book`) as
-well a questionable but long established interface behavior of commands
+well as questionable but long established interface behavior of commands
 is something that we will normally not change, even if we can all agree
 that a different behavior or a different layout would have been a better
 choice. You are, of course, welcome to report issues in these areas,
