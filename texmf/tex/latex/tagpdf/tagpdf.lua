@@ -24,8 +24,8 @@
 
 local ProvidesLuaModule = {
     name          = "tagpdf",
-    version       = "1.0j",       --TAGVERSION
-    date          = "2026-11-15", --TAGDATE
+    version       = "1.0k",       --TAGVERSION
+    date          = "2026-12-14", --TAGDATE
     description   = "tagpdf lua code",
     license       = "The LATEX Project Public License 1.3c"
 }
