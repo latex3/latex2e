@@ -9,8 +9,8 @@
 %
 %    https://www.latex-project.org/lppl.txt
 %
-\def\ltlabblockdate{2026-12-17}
-\def\ltlabblockversion{1.1b}
+\def\ltlabblockdate{2026-12-21}
+\def\ltlabblockversion{1.1c}
 
 %<*driver>
 \DocumentMetadata{tagging=on,pdfstandard=ua-2,lang=en}
@@ -186,7 +186,11 @@
 % new line, otherwise it will be considered part of the environment
 % body instead. For \env{verbatim}-like environments this is
 % especially important as they often contain code, which may well
-% start with a \texttt{[}.  This behavior is in fact implemented for
+% start with a \texttt{[}.  Any other text directly following
+% \verb=\begin{verbatim}= (or following its optional argument) is
+% typeset as part of the environment body, just as it was always the
+% case in \LaTeX{}.  Not accepting spaces or a new line in front of
+% the optional argument is in fact implemented for
 % most block environments that now have an optional argument which
 % hasn't been there in the past. The exceptions are the list and the
 % \enquote{theorem-like} environments.  In lists the environment body
@@ -1610,26 +1614,25 @@
 %
 %  \begin{environment}{verbatim,verbatim*}
 %    Here are the definitions for the verbatim environments. They look
-%    somewhat different than others (but this isn't the final
-%    definition).
-%    At the moment we use 2 optional arguments, the second is only
-%    there so that there is yet another scan even if one optional
-%    argument got detected. That then scans away the newline so that
-%    afterwards we can reinsert one via \cs{obeyedline}. A better
-%    solution will be to use a \texttt{c} specifier for grabbing the
-%    body, but that is for another day not Christmas Eve.\fmi{fix}
+%    somewhat different than others, because looking for the optional
+%    argument needs some care, see \cs{VerbatimBlockEnv} below. In
+%    particular, it is not handled in signature of
+%    \cs{RenewDocumentEnvironment} but from within
+%    \cs{VerbatimBlockEnv}.
 %  \changes{v0.9f}{2025/06/21}{Move special verbatim code into a key}
+%  \changes{v1.1c}{2026-12-21}{Do not lose or interpret text on the
+%    first line (tagging/1776)}
 %    \begin{macrocode}
 \AddToHook{begindocument/before}[./legacy-verbatims]{
-  \RenewDocumentEnvironment{verbatim}{ ={late-legacy-code} !o !o }
-    { \SimpleBlockEnv{verbatim} {#1} \obeyedline } { \BlockEnvEnd }
+  \RenewDocumentEnvironment{verbatim}{ }
+    { \VerbatimBlockEnv {verbatim} { } } { \BlockEnvEnd }
 %    \end{macrocode}
 %
 %  \changes{v0.9f}{2025/06/21}{Use separate blockenv instances for
 %    verbatim and verbatim*}
 %    \begin{macrocode}
-  \RenewDocumentEnvironment{verbatim*}{ ={late-legacy-code} !o !o }
-    { \SimpleBlockEnv{verbatim*} {#1}  \obeyedline } { \BlockEnvEnd }
+  \RenewDocumentEnvironment{verbatim*}{ }
+    { \VerbatimBlockEnv {verbatim*} { } } { \BlockEnvEnd }
 %    \end{macrocode}
 % \end{environment}
 %
@@ -1639,16 +1642,92 @@
 %    handling where backslash and braces retain their normal
 %    meanings. We also reimplement it using the template approach.
 %    The \env{alltt*} variant didn't exist in the package,
-%    but it is trivial to set it up as well.\fmi{The parsing here
-%    should be adjusted as well, eventually.}
+%    but it is trivial to set it up as well.
+%  \changes{v1.1c}{2026-12-21}{Do not lose or interpret text on the
+%    first line (tagging/1776)}
 %    \begin{macrocode}
-  \NewDocumentEnvironment{alltt}{ ={late-legacy-code} !o }
-    { \SimpleBlockEnv{alltt} {#1} } { \BlockEnvEnd }
-  \NewDocumentEnvironment{alltt*}{ ={late-legacy-code} !o }
-    { \SimpleBlockEnv{alltt*} {#1} } { \BlockEnvEnd }
+  \NewDocumentEnvironment{alltt}{ }
+    { \VerbatimBlockEnv {alltt} { \legacyallttcatcodes } }
+    { \BlockEnvEnd }
+  \NewDocumentEnvironment{alltt*}{ }
+    { \VerbatimBlockEnv {alltt*} { \legacyallttcatcodes } }
+    { \BlockEnvEnd }
 }
 %    \end{macrocode}
 % \end{environment}
+%
+%
+%  \begin{macro}{\VerbatimBlockEnv,\@@_verbatim_begin:nw}
+%    Start a verbatim-like environment. The first argument is the name
+%    of the \insttype{blockenv} instance, the second can hold further
+%    catcode changes.
+%
+%    To find out if there is an optional argument we have to look at
+%    the token following the \cs{begin}, which fixes its catcode. If
+%    it is not a \texttt{[} it belongs to the environment body, so we
+%    do this with the verbatim catcodes already in force. Otherwise a
+%    command (or a comment character, etc.)\ at this point would be
+%    executed or lost or generates an error. This also means that a
+%    newline is seen as an active character that later acts as
+%    \cs{par}, which is what \cs{legacyverbatimsetup} expects to find
+%    at the start of the body.
+%
+%    The group ends before the optional argument is grabbed, so only
+%    the \texttt{[} is tokenized with verbatim catcodes, not the
+%    argument itself. As \cs{@@_verbatim_begin:nw} is only used if there
+%    is such an argument, nothing beyond the closing \texttt{]} is
+%    looked at, i.e., the body is still untokenized when
+%    \cs{legacyverbatimsetup} changes the catcodes.
+%  \changes{v1.1c}{2026-12-21}{Macros added (tagging/1776)}
+%    \begin{macrocode}
+\cs_new_protected:Npn \VerbatimBlockEnv #1#2
+  {
+    \group_begin:
+      \cs_set_eq:NN \do \@makeother
+      \dospecials
+      \obeylines
+      \@noligs
+      \@vobeyspaces
+      #2
+      \peek_charcode:NTF [
+        { \group_end: \@@_verbatim_begin:nw {#1} }
+        { \group_end: \SimpleBlockEnv {#1} { \NoValue } }
+  }
+%    \end{macrocode}
+%
+%    This command is only called if a \texttt{[} follows, so the
+%    \texttt{o} argument is always present and we use it just to grab
+%    the bracketed argument (with normal catcodes). The
+%    \texttt{=\{late-legacy-code\}} turns a value that is not a
+%    key/value list, e.g., \verb=[\tiny]=, into a setting for that
+%    key.
+%
+%    Spaces are not allowed in front of the optional argument of
+%    verbatim-like environments, so one would expect \texttt{!o}
+%    here. However, due to the earlier parsing in
+%    \cs{VerbatimBlockEnv} we already know that the \texttt{[} follows
+%    immediately, so \texttt{o} acts like \texttt{!o} and we can avoid
+%    the unnecessary processing of the \texttt{!}.
+%    \begin{macrocode}
+\NewDocumentCommand \@@_verbatim_begin:nw { m ={late-legacy-code} o }
+  { \SimpleBlockEnv {#1} {#2} }
+%    \end{macrocode}
+%  \end{macro}
+%
+%
+%  \begin{macro}{\legacyallttcatcodes}
+%    In \env{alltt} environments backslash and braces keep their normal
+%    catcodes.
+%  \changes{v1.1c}{2026-12-21}{Macro added (tagging/1776)}
+%    \begin{macrocode}
+\cs_new_protected:Npn \legacyallttcatcodes
+  {
+    \char_set_catcode_escape:N      \\
+    \char_set_catcode_group_begin:N \{
+    \char_set_catcode_group_end:N   \}
+  }
+%    \end{macrocode}
+%  \end{macro}
 %
 %  \subsubsection{Their \insttype{blockenv} instances}
 %
@@ -3084,6 +3163,47 @@
 %
 % \begin{function}{\SimpleBlockEnv,\BlockEnv,\BlockEnvEnd,\g_block_nesting_depth_int}
 % \emph{to be documented}
+% \end{function}
+%
+% \begin{function}{\VerbatimBlockEnv}
+%   \begin{syntax}
+%     \cs{VerbatimBlockEnv} \Arg{blockenv instance} \Arg{catcode changes}
+%   \end{syntax}
+% Variant of \cs{SimpleBlockEnv} for starting verbatim-like
+% environments; it is also ended by \cs{BlockEnvEnd}. It checks for an
+% optional argument directly following the \cs{begin} and passes it on
+% to the \meta{blockenv instance}. In contrast to an optional argument
+% in the environment declaration, this is done without losing or
+% interpreting text on the first line.
+%
+% While looking for the optional argument the same catcodes are used as
+% in \env{verbatim}, i.e., the special characters are \enquote{other}
+% while spaces, newlines, and characters that could form ligatures are
+% active. The \meta{catcode changes} can alter that and
+% should correspond to the catcodes set up in the \key{final-code} key
+% of the instance (which are the ones used for the rest of the
+% environment body). For example, a variant of \env{alltt} can be
+% defined by
+% \begin{verbatim}
+%   \DeclareInstanceCopy{blockenv}{myalltt}{alltt}
+%   \NewDocumentEnvironment{myalltt}{ }
+%     {\VerbatimBlockEnv{myalltt}{\legacyallttcatcodes}}
+%     {\BlockEnvEnd}
+% \end{verbatim}
+% Because \cs{VerbatimBlockEnv} looks for the optional argument itself,
+% the environment must not be declared with a (trailing) optional
+% argument and \cs{VerbatimBlockEnv} has to come last in the begin
+% code. This includes spaces: outside of \cs{ExplSyntaxOn} a space
+% after its second argument would prevent the optional argument from
+% being found. If the environment body is fully verbatim, i.e., if \cs{end} is
+% not recognized as a command, then it is the task of the
+% \key{final-code} to find the end of the environment.
+% \end{function}
+%
+% \begin{function}{\legacyallttcatcodes}
+% Gives backslash and braces their normal catcodes. For use in the
+% second argument of \cs{VerbatimBlockEnv} when defining environments
+% similar to \env{alltt}.
 % \end{function}
 %
 % \begin{function}{\legacyverbatimsetup,\legacyallttsetup,\legacylistsetup}
