@@ -1,6 +1,6 @@
 # LaTeX laboratory
 
-Release 2027-07-01 pre-release 0
+Release 2027-06-01 pre-release 1
 
 ## Overview
 
