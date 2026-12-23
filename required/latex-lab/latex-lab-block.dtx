@@ -186,7 +186,11 @@
 % new line, otherwise it will be considered part of the environment
 % body instead. For \env{verbatim}-like environments this is
 % especially important as they often contain code, which may well
-% start with a \texttt{[}.  This behavior is in fact implemented for
+% start with a \texttt{[}.  Any other text directly following
+% \verb=\begin{verbatim}= (or following its optional argument) is
+% typeset as part of the environment body, just as was always the
+% case in \LaTeX{}.  Not accepting spaces or a new line in front of
+% the optional argument is in fact implemented for
 % most block environments that now have an optional argument which
 % hasn't been there in the past. The exceptions are the list and the
 % \enquote{theorem-like} environments.  In lists the environment body
@@ -423,8 +427,8 @@
 %
 % \begin{TemplateDescription}{blockenv}{std}
 %
-% \changes{1.0e}{2026-06-15}{Key standalone added to template}
-% \changes{1.0i}{2026-07-27}{Replaced key \key{legacy-code} with
+% \changes{v1.0e}{2026-06-15}{Key standalone added to template}
+% \changes{v1.0i}{2026-07-27}{Replaced key \key{legacy-code} with
 %    \key{early-legacy-code} and \key{late-legacy-code}, the second
 %    being executed after returning to hmode (tagging/1503)}
 %
@@ -1544,7 +1548,7 @@
 %                   block quote-5,
 %                   block quote-6 }
 %    Default layout is to indent equally from both sides.
-%  \changes{0.9t}{2026-04-27}{Set para-vspace to \cs{parsep} as that is the default in legacy LaTeX.}
+%  \changes{v0.9t}{2026-04-27}{Set para-vspace to \cs{parsep} as that is the default in legacy LaTeX.}
 %  Note that settings here also affect verse as it currently reuses the block instances!
 %  \changes{v1.1d}{2026-12-22}{Explicitly set para-indent to 0pt as the template
 %    default changed (tagging/1753)}
@@ -1641,26 +1645,25 @@
 %
 %  \begin{environment}{verbatim,verbatim*}
 %    Here are the definitions for the verbatim environments. They look
-%    somewhat different than others (but this isn't the final
-%    definition).
-%    At the moment we use 2 optional arguments, the second is only
-%    there so that there is yet another scan even if one optional
-%    argument got detected. That then scans away the newline so that
-%    afterwards we can reinsert one via \cs{obeyedline}. A better
-%    solution will be to use a \texttt{c} specifier for grabbing the
-%    body, but that is for another day not Christmas Eve.\fmi{fix}
+%    somewhat different than others, because looking for the optional
+%    argument needs some care; see \cs{VerbatimBlockEnv} below. In
+%    particular, it is not handled in the signature of
+%    \cs{RenewDocumentEnvironment} but from within
+%    \cs{VerbatimBlockEnv}.
 %  \changes{v0.9f}{2025/06/21}{Move special verbatim code into a key}
+%  \changes{v1.1c}{2026-12-21}{Do not lose or interpret text on the
+%    first line (tagging/1776)}
 %    \begin{macrocode}
 \AddToHook{begindocument/before}[./legacy-verbatims]{
-  \RenewDocumentEnvironment{verbatim}{ ={late-legacy-code} !o !o }
-    { \SimpleBlockEnv{verbatim} {#1} \obeyedline } { \BlockEnvEnd }
+  \RenewDocumentEnvironment{verbatim}{ }
+    { \VerbatimBlockEnv {verbatim} { } } { \BlockEnvEnd }
 %    \end{macrocode}
 %
 %  \changes{v0.9f}{2025/06/21}{Use separate blockenv instances for
 %    verbatim and verbatim*}
 %    \begin{macrocode}
-  \RenewDocumentEnvironment{verbatim*}{ ={late-legacy-code} !o !o }
-    { \SimpleBlockEnv{verbatim*} {#1}  \obeyedline } { \BlockEnvEnd }
+  \RenewDocumentEnvironment{verbatim*}{ }
+    { \VerbatimBlockEnv {verbatim*} { } } { \BlockEnvEnd }
 %    \end{macrocode}
 % \end{environment}
 %
@@ -1670,16 +1673,92 @@
 %    handling where backslash and braces retain their normal
 %    meanings. We also reimplement it using the template approach.
 %    The \env{alltt*} variant didn't exist in the package,
-%    but it is trivial to set it up as well.\fmi{The parsing here
-%    should be adjusted as well, eventually.}
+%    but it is trivial to set it up as well.
+%  \changes{v1.1c}{2026-12-21}{Do not lose or interpret text on the
+%    first line (tagging/1776)}
 %    \begin{macrocode}
-  \NewDocumentEnvironment{alltt}{ ={late-legacy-code} !o }
-    { \SimpleBlockEnv{alltt} {#1} } { \BlockEnvEnd }
-  \NewDocumentEnvironment{alltt*}{ ={late-legacy-code} !o }
-    { \SimpleBlockEnv{alltt*} {#1} } { \BlockEnvEnd }
+  \NewDocumentEnvironment{alltt}{ }
+    { \VerbatimBlockEnv {alltt} { \legacyallttcatcodes } }
+    { \BlockEnvEnd }
+  \NewDocumentEnvironment{alltt*}{ }
+    { \VerbatimBlockEnv {alltt*} { \legacyallttcatcodes } }
+    { \BlockEnvEnd }
 }
 %    \end{macrocode}
 % \end{environment}
+%
+%
+%  \begin{macro}{\VerbatimBlockEnv,\@@_verbatim_begin:nw}
+%    Start a verbatim-like environment. The first argument is the name
+%    of the \insttype{blockenv} instance, the second can hold further
+%    catcode changes.
+%
+%    To find out if there is an optional argument we have to look at
+%    the token following the \cs{begin}, which fixes its catcode. If
+%    it is not a \texttt{[} it belongs to the environment body, so we
+%    do this with the verbatim catcodes already in force. Otherwise a
+%    command (or a comment character, etc.)\ at this point would be
+%    executed or lost or generates an error. This also means that a
+%    newline is seen as an active character that later acts as
+%    \cs{par}, which is what \cs{legacyverbatimsetup} expects to find
+%    at the start of the body.
+%
+%    The group ends before the optional argument is grabbed, so only
+%    the \texttt{[} is tokenized with verbatim catcodes, not the
+%    argument itself. As \cs{@@_verbatim_begin:nw} is only used if there
+%    is such an argument, nothing beyond the closing \texttt{]} is
+%    looked at, i.e., the body is still untokenized when
+%    \cs{legacyverbatimsetup} changes the catcodes.
+%  \changes{v1.1c}{2026-12-21}{Macros added (tagging/1776)}
+%    \begin{macrocode}
+\cs_new_protected:Npn \VerbatimBlockEnv #1#2
+  {
+    \group_begin:
+      \cs_set_eq:NN \do \@makeother
+      \dospecials
+      \obeylines
+      \@noligs
+      \@vobeyspaces
+      #2
+      \peek_charcode:NTF [
+        { \group_end: \@@_verbatim_begin:nw {#1} }
+        { \group_end: \SimpleBlockEnv {#1} { \NoValue } }
+  }
+%    \end{macrocode}
+%
+%    This command is only called if a \texttt{[} follows, so the
+%    \texttt{o} argument is always present and we use it just to grab
+%    the bracketed argument (with normal catcodes). The
+%    \texttt{=\{late-legacy-code\}} turns a value that is not a
+%    key/value list, e.g., \verb=[\tiny]=, into a setting for that
+%    key.
+%
+%    Spaces are not allowed in front of the optional argument of
+%    verbatim-like environments, so one would expect \texttt{!o}
+%    here. However, due to the earlier parsing in
+%    \cs{VerbatimBlockEnv} we already know that the \texttt{[} follows
+%    immediately, so \texttt{o} acts like \texttt{!o} and we can avoid
+%    the unnecessary processing of the \texttt{!}.
+%    \begin{macrocode}
+\NewDocumentCommand \@@_verbatim_begin:nw { m ={late-legacy-code} o }
+  { \SimpleBlockEnv {#1} {#2} }
+%    \end{macrocode}
+%  \end{macro}
+%
+%
+%  \begin{macro}{\legacyallttcatcodes}
+%    In \env{alltt} environments backslash and braces keep their normal
+%    catcodes.
+%  \changes{v1.1c}{2026-12-21}{Macro added (tagging/1776)}
+%    \begin{macrocode}
+\cs_new_protected:Npn \legacyallttcatcodes
+  {
+    \char_set_catcode_escape:N      \\
+    \char_set_catcode_group_begin:N \{
+    \char_set_catcode_group_end:N   \}
+  }
+%    \end{macrocode}
+%  \end{macro}
 %
 %  \subsubsection{Their \insttype{blockenv} instances}
 %
@@ -2135,7 +2214,7 @@
 %    There are two item instances to set up: \keyvalue{description} for use
 %    with the \env{description} environment and \keyvalue{basic} for use
 %    with all other lists (up to now).
-%    \changes{1.0m}{2026-09-10}{store the optional argument of an \cs{item} for labels}
+%    \changes{v1.0m}{2026-09-10}{store the optional argument of an \cs{item} for labels}
 %    \begin{macrocode}
 \DeclareInstance{item}{basic}{std}
    {
@@ -2445,7 +2524,7 @@
 %    italic correction to account for this. Using \cs{textup} wouldn't
 %    work because \cs{ensurespacechar} added by tagging code interferes
 %    when looking back.
-% \changes{1.0q}{2026-10-02}{Add explicit \cs{/} in title of remark
+% \changes{v1.0q}{2026-10-02}{Add explicit \cs{/} in title of remark
 %    thmstyle (tagging/1636)}
 %    \begin{macrocode}
   ,title-format  = #1\/
@@ -2640,7 +2719,7 @@
 %
 %    If the title ends in a punctuation we should not add an
 %    additional one, thus we add it with \cs{AddPunct}.
-% \changes{1.0h}{2026-07-13}{Use \cs{AddPunct} to prevent adding
+% \changes{v1.0h}{2026-07-13}{Use \cs{AddPunct} to prevent adding
 %    a punctuation when one already exists (tagging/1232)}
 %    \begin{macrocode}
 \DeclareInstance{captionedtext}{proof}{proof}{
@@ -2722,7 +2801,7 @@
 %    This is the plain \TeX{} version of ragged right, which basically
 %    means no hyphenation unless a word is truly longer than a
 %    line. This implements \env{flushleft}.
-%  \changes{0.9z}{2026-05-26}{Use \cs{parfillskip} as end-hspace, gh/2015.}
+%  \changes{v0.9z}{2026-05-26}{Use \cs{parfillskip} as end-hspace, gh/2015.}
 %    \begin{macrocode}
 \DeclareInstance{para}{raggedright}{std}{
   ,para-attr-class       = raggedright
@@ -3120,6 +3199,47 @@
 %
 % \begin{function}{\SimpleBlockEnv,\BlockEnv,\BlockEnvEnd,\g_block_nesting_depth_int}
 % \emph{to be documented}
+% \end{function}
+%
+% \begin{function}{\VerbatimBlockEnv}
+%   \begin{syntax}
+%     \cs{VerbatimBlockEnv} \Arg{blockenv instance} \Arg{catcode changes}
+%   \end{syntax}
+% Variant of \cs{SimpleBlockEnv} for starting verbatim-like
+% environments; it is also ended by \cs{BlockEnvEnd}. It checks for an
+% optional argument directly following the \cs{begin} and passes it on
+% to the \meta{blockenv instance}. In contrast to an optional argument
+% in the environment declaration, this is done without losing or
+% interpreting text on the first line.
+%
+% While looking for the optional argument the same catcodes are used as
+% in \env{verbatim}, i.e., the special characters are \enquote{other}
+% while spaces, newlines, and characters that could form ligatures are
+% active. The \meta{catcode changes} can alter that and
+% should correspond to the catcodes set up in the \key{final-code} key
+% of the instance (which are the ones used for the rest of the
+% environment body). For example, a variant of \env{alltt} can be
+% defined by
+% \begin{verbatim}
+%   \DeclareInstanceCopy{blockenv}{myalltt}{alltt}
+%   \NewDocumentEnvironment{myalltt}{ }
+%     {\VerbatimBlockEnv{myalltt}{\legacyallttcatcodes}}
+%     {\BlockEnvEnd}
+% \end{verbatim}
+% Because \cs{VerbatimBlockEnv} looks for the optional argument itself,
+% the environment must not be declared with a (trailing) optional
+% argument and \cs{VerbatimBlockEnv} has to come last in the begin
+% code. This includes spaces: outside of \cs{ExplSyntaxOn} a space
+% after its second argument would prevent the optional argument from
+% being found. If the environment body is fully verbatim, i.e., if \cs{end} is
+% not recognized as a command, then it is the task of the
+% \key{final-code} to find the end of the environment.
+% \end{function}
+%
+% \begin{function}{\legacyallttcatcodes}
+% Gives backslash and braces their normal catcodes. For use in the
+% second argument of \cs{VerbatimBlockEnv} when defining environments
+% similar to \env{alltt}.
 % \end{function}
 %
 % \begin{function}{\legacyverbatimsetup,\legacyallttsetup,\legacylistsetup}
@@ -3540,7 +3660,7 @@
 %
 %
 %  \begin{macro}{\DebugBlocksOn,\DebugBlocksOff}
-% \changes{2026-03-19}{v0.9p}{Move template debugging support to kernel}
+% \changes{v0.9p}{2026-03-19}{Move template debugging support to kernel}
 %    If we are debugging blocks we also want to know about template
 %    instances, so we turn the debugging for templates as well (for now).
 %    \begin{macrocode}
@@ -4000,7 +4120,7 @@
 %    \end{macrocode}
 %     The tagging recipe \texttt{standalone} implies that the
 %    \key{standalone} key is set to \texttt{true}.
-% \changes{1.0e}{2026-06-15}{@endpe handling adjusted}
+% \changes{v1.0e}{2026-06-15}{@endpe handling adjusted}
 %    \begin{macrocode}
   \tl_if_eq:NnT \l_@@_tagging_recipe_tl { standalone }
      { \bool_set_true:N \l__block_standalone_bool }
@@ -4015,7 +4135,7 @@
 %    may have set \key{tagging-suppress-paras} in which case a
 %    \cs{par} would not close the outer semantic para structure. We
 %    therefore temporarily set this boolean to false.
-% \changes{1.0e}{2026-06-15}{@endpe handling adjusted}
+% \changes{v1.0e}{2026-06-15}{@endpe handling adjusted}
 %    \begin{macrocode}
          \bool_set_eq:NN \l_@@_flattened_bool \l__tag_para_flattened_bool
          \bool_set_false:N  \l__tag_para_flattened_bool
@@ -4216,7 +4336,7 @@
 %
 %
 %  \begin{macro}{\l_@@_flattened_bool}
-% \changes{1.0e}{2026-06-15}{Macro added}
+% \changes{v1.0e}{2026-06-15}{Macro added}
 %    Temp variable for standalone handling.
 %    \begin{macrocode}
 \bool_new:N \l_@@_flattened_bool
@@ -4349,8 +4469,8 @@
 %    at each \cs{item} command.
 % \changes{v0.9s}{2026/04/22}{Generate error when the block ends and
 %    some keys are still unused (tagging/1317)}
-% \changes{1.0i}{2026-07-28}{Do not expand key values in error message}
-% \changes{1.0i}{2026-09-24}{Use template not block error message (tagging/1619)}
+% \changes{v1.0i}{2026-07-28}{Do not expand key values in error message}
+% \changes{v1.0i}{2026-09-24}{Use template not block error message (tagging/1619)}
 %    \begin{macrocode}
      {
        \tl_if_empty:NF \UnusedTemplateKeys
@@ -4435,7 +4555,7 @@
 %    If this is a standalone environment we need to issue a \cs{par},
 %    but that has to happen after the environment in case the current
 %    \insttype{blockenv} has a special definition for \cs{par}.
-% \changes{1.0e}{2026-06-15}{@endpe handling adjusted}
+% \changes{v1.0e}{2026-06-15}{@endpe handling adjusted}
 %    \begin{macrocode}
     \bool_if:NT \l_@@_standalone_bool { \aftergroup \par }
 %    \end{macrocode}
@@ -5222,8 +5342,8 @@
             \exp_not:n {
               \tl_if_empty:NF \UnusedTemplateKeys
 %    \end{macrocode}
-% \changes{1.0i}{2026-07-28}{Do not expand key values in error message}
-% \changes{1.0i}{2026-09-24}{Use template not block error message (tagging/1619)}
+% \changes{v1.0i}{2026-07-28}{Do not expand key values in error message}
+% \changes{v1.0i}{2026-09-24}{Use template not block error message (tagging/1619)}
 %    \begin{macrocode}
                  { \msg_error:nneo { generic } { unknown-keys-in-context }
                        { \l_@@_env_name_tl \space environment}
@@ -5324,7 +5444,7 @@
 %    We need a special variant to expand \cs{UnusedTemplateKeys} once
 %    when passed as the last argument as the key values can contain
 %    stuff that doesn't react nicely under expansion.
-% \changes{1.0i}{2026-07-28}{Do not expand key values in error message}
+% \changes{v1.0i}{2026-07-28}{Do not expand key values in error message}
 %    \begin{macrocode}
 \cs_generate_variant:Nn \msg_error:nnnn {nneo}
 %    \end{macrocode}
@@ -5410,8 +5530,8 @@
 %    We don't care whether all of the user keys from the list level have
 %    been applied, but those explicitly set on the \cs{item} command
 %    should be applicable, so we generate an error if that isn't the case:
-% \changes{1.0i}{2026-07-28}{Do not expand key values in error message}
-% \changes{1.0i}{2026-09-24}{Use template not block error message (tagging/1619)}
+% \changes{v1.0i}{2026-07-28}{Do not expand key values in error message}
+% \changes{v1.0i}{2026-09-24}{Use template not block error message (tagging/1619)}
 %    \begin{macrocode}
     \SetCurrentKnownTemplateKeys{#1}
     \tl_if_empty:NF \UnusedTemplateKeys
@@ -5447,7 +5567,7 @@
         \@@_make_label_box:nn
            { \MakeLinkTarget [\l_@@_env_name_tl]{}
 %    \end{macrocode}
-% \changes{1.0m}{2026-09-08}{Execute the label-ref function to allow special labeling}
+% \changes{v1.0m}{2026-09-08}{Execute the label-ref function to allow special labeling}
 %    \begin{macrocode}
              \exp_args:No\@@_label_ref:n {\l_@@_label_given_tl}
            }
@@ -5574,7 +5694,7 @@
 %    We could have done the assignment the other way around and not
 %    allocate a new box above, but this way, we can drop the code from
 %    the kernel later without the need to adjust here.
-% \changes{1.0r}{2026-10-05}{Make \cs{@labels} an alias for
+% \changes{v1.0r}{2026-10-05}{Make \cs{@labels} an alias for
 %    \cs{g_@@_labels_box} (tagging/980)}
 %    \begin{macrocode}
 \cs_set_eq:NN \@labels \g_@@_labels_box
@@ -6074,7 +6194,7 @@
     \IfValueT{#3} { \tl_set:Nn \l_@@_note_tl {#3} }
 %    \end{macrocode}
 % We set \cs{@currentlabelname} to the current note or to empty.
-% \changes{1.0m}{2026-09-08}{Set \cs{@currentlabelname}, tagging/1538}
+% \changes{v1.0m}{2026-09-08}{Set \cs{@currentlabelname}, tagging/1538}
 %    \begin{macrocode}
     \tl_if_novalue:oTF \l_@@_note_tl
      {} %TODO: decide if some other value makes sense
@@ -6168,8 +6288,8 @@
 %    Since this is the last template that gets applied for
 %    theorem-like environments, all keys should make sense, so if
 %    something is left over we better generate an error:
-% \changes{1.0i}{2026-07-28}{Do not expand key values in error message}
-% \changes{1.0i}{2026-09-24}{Use template not block error message (tagging/1619)}
+% \changes{v1.0i}{2026-07-28}{Do not expand key values in error message}
+% \changes{v1.0i}{2026-09-24}{Use template not block error message (tagging/1619)}
 %    \begin{macrocode}
   \tl_if_empty:NF \UnusedTemplateKeys
      { \msg_error:nneo { generic } { unknown-keys-in-context }
@@ -6212,8 +6332,8 @@
 %    processing function for each item in this clist. Everything
 %    happens in a group. This is done by using the general order key
 %    functionality from the template module.
-% \changes{1.0f}{2026-06-22}{Remove stray code (gh/2126)}
-% \changes{1.0j}{2026-08-07}{Use order key processing functionality
+% \changes{v1.0f}{2026-06-22}{Remove stray code (gh/2126)}
+% \changes{v1.0j}{2026-08-07}{Use order key processing functionality
 %    from the template module}
 %    \begin{macrocode}
            \template_process_order_clist:nnn
@@ -6375,7 +6495,7 @@
   \IfNoValueF {#3} { \tl_set:Nn \l_@@_title_tl {#3} }
 %    \end{macrocode}
 % We set \cs{@currentlabelname} to the current note value.
-% \changes{1.0m}{2026-09-08}{Set \cs{@currentlabelname}, tagging/1538}
+% \changes{v1.0m}{2026-09-08}{Set \cs{@currentlabelname}, tagging/1538}
 %    \begin{macrocode}
   \tl_if_novalue:oTF \l__block_note_tl
      {} % TODO: decide later which value should be used
@@ -6732,7 +6852,7 @@
 %    Start a block that has an inner structure if it isn't also a list.
 %  This command is tagging specific, it is mapped to \cs{__kernel_displayblock_begin:}
 %   in some tagging recipes.
-%   \changes{1.0s}{2026-10-07}{Use attribute class}
+%   \changes{v1.0s}{2026-10-07}{Use attribute class}
 %    \begin{macrocode}
 \cs_new_protected:Npn \@@_inner_begin: {
   \tagstructbegin{tag=\l_@@_tag_inner_tag_tl,attribute-class=\l_@@_tag_class_tl}
@@ -6921,7 +7041,7 @@
 % starts a new paragraph and so is indented.
 % The recipe is meant for environments like \env{adjustwidth}
 % which only change the layout and which can contain, e.g., sectioning commands.
-% \changes{1.0a}{2026-05-29}{Added noop recipe}
+% \changes{v1.0a}{2026-05-29}{Added noop recipe}
 % \ufi{This recipe needs more tests!}
 %    \begin{macrocode}
 \cs_new_protected:Npn \@@_recipe_noop:
@@ -7217,7 +7337,7 @@
 %  ^^A
 %    Some verbatim uses (e.g., \pkg{verbdef}) need the attributes in the visible
 %    space box reset to appear correctly at the tagging level.
-%    \changes{1.0w}{2026-11-06}{Reset attributes in \cs{@verbvisiblespacebox}}
+%    \changes{v1.0w}{2026-11-06}{Reset attributes in \cs{@verbvisiblespacebox}}
 %    \begin{macrocode}
 \def\@setupverbvisiblespace{%
   \ifx\verbvisiblespace\asciispace
@@ -7458,7 +7578,7 @@
 %    The starred form of the environment suppresses the  number so we
 %    pass it \cs{BooleanTrue}, otherwise it is identical to the
 %    normal definition.
-% \changes{1.0g}{2026-07-06}{Do not automatically define a star form
+% \changes{v1.0g}{2026-07-06}{Do not automatically define a star form
 %     of the environment (tagging/1476)}
 %    \begin{macrocode}
         {
@@ -7755,7 +7875,7 @@
 % \changes{v0.9y}{2026/05/21}{Fix default for \texttt{begin-vspace} and
 %    \texttt{end-vspace} if argument \texttt{\#2} or \texttt{\#3} is empty
 %    (gh/2023)}
-% \changes{1.0}b{2026-06-05}{Fix end-vspace setting (tagging/1362)}
+% \changes{v1.0b}{2026-06-05}{Fix end-vspace setting (tagging/1362)}
 %    \begin{macrocode}
   \tl_if_empty:nF { #2#3 }
     {
@@ -7977,7 +8097,7 @@
 %    completely implemented using the template approach and is
 %    therefore no longer necessary. In fact it has also been extended
 %    by providing \env{alltt*}.
-% \changes{1.0d}{2026-06-13}{set \cs{ver@alltt.sty} (tagging/1403)}
+% \changes{v1.0d}{2026-06-13}{set \cs{ver@alltt.sty} (tagging/1403)}
 %    \begin{macrocode}
 \expandafter\let\csname ver@alltt.sty\endcsname\fmtversion
 %    \end{macrocode}
@@ -7991,7 +8111,7 @@
 %    but for now we disable loading \pkg{amsthm} and wait to see how
 %    far this gets us.
 %    We may have to provide a bit more for better compatibility.
-% \changes{1.0d}{2026-06-13}{set \cs{ver@amsthm.sty} (tagging/1403)}
+% \changes{v1.0d}{2026-06-13}{set \cs{ver@amsthm.sty} (tagging/1403)}
 %    \begin{macrocode}
 \expandafter\let\csname ver@amsthm.sty\endcsname\fmtversion
 %    \end{macrocode}
@@ -8048,7 +8168,7 @@
 %
 %    We do pretend, however, that \pkg{enumitem} has been loaded so
 %    that code testing for that takes the right branch.
-% \changes{1.0d}{2026-06-13}{set \cs{ver@enumitem.sty} (tagging/1403)}
+% \changes{v1.0d}{2026-06-13}{set \cs{ver@enumitem.sty} (tagging/1403)}
 %    \begin{macrocode}
 \expandafter\let\csname ver@enumitem.sty\endcsname\fmtversion
 \RequirePackage{latex-lab-enumitem}
