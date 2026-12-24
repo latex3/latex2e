@@ -626,7 +626,7 @@
 
 % Abbreviations:
 
-\newcommand{\ctanhttp}{http://mirror.ctan.org/}
+\newcommand{\ctanhttp}{https://mirror.ctan.org/}
 
 % Needed for 09:
 
