@@ -1,7 +1,7 @@
 The LaTeX kernel
 ================
 
-Release 2026-11-01
+Release 2026-11-01 patch level 1
 
 Overview
 --------
