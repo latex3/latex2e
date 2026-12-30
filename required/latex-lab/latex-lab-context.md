@@ -1,7 +1,7 @@
 # Suggested approach for providing context (initial version no longer up-to-date)
 
 This is mainly meant for instances of templates (where things can be
-easily automated to react to context, but is probably also applicate
+easily automated to react to context), but is probably also applicable
 to other situations (but there might need more thoughts).
 
 
