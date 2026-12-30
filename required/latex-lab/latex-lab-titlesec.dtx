@@ -10,7 +10,7 @@
 %    https://www.latex-project.org/lppl.txt
 %
 \def\ltlabtitlesecdate{2026-12-29}
-\def\ltlabtitlesecversion{0.6e}
+\def\ltlabtitlesecversion{0.6f}
 
 %<*driver>
 \DocumentMetadata{tagging=on,pdfstandard=ua-2}
@@ -49,6 +49,7 @@
 % \providecommand\hook[1]{\texttt{#1}}
 % \providecommand\option[1]{\texttt{#1}}
 % \providecommand\key[1]{\texttt{#1}}
+% \providecommand\keyvalue[1]{\texttt{#1}}
 % \providecommand\instname[1]{\texttt{#1}}
 % \providecommand\insttype[1]{\texttt{#1}}
 %
@@ -176,7 +177,7 @@
 %  name & emulated & comment\\\hline\endhead
 %  \cs{titlelabel}\label{tab:cmds} & & \\
 % \hline
-%  \cs{titleformat}  & yes & 5 shapes need further template support\\
+%  \cs{titleformat}  & yes & 4 shapes need further template support\\
 %  \cs{titleformat*} & yes & \\
 %  \cs{chaptertitlename} & yes & \\
 %  \cs{titlespacing} & & \\
@@ -199,7 +200,7 @@
 %  \cs{titlerule}  & & \\
 %  \cs{titlerule*} & & \\
 % \hline
-%  \cs{iftitlemeasuring} & & \\
+%  \cs{iftitlemeasuring} & yes & implemented via \cs{IfMeasuringTF} \\
 % \hline
 %  \cs{titleline*} & & \\
 % \hline
@@ -708,11 +709,19 @@
 %
 %
 %  \begin{macro}[no-user-doc]{\filcenter,\filright,\filleft}
-%
+%    Besides setting the alignment of the title these commands also
+%    request a label position, which is used by the \instname{frame}
+%    template if its \key{label-hposition} key is \keyvalue{auto} (its
+%    default). In \pkg{titlesec}, \cs{filleft} puts the label of a
+%    frame heading to the right and \cs{filright} to the left.
+% \changes{0.6f}{2026/12/28}{Request a label position for frame headings}
 %    \begin{macrocode}
-\cs_new_protected:Npn \filcenter { \centering   }
-\cs_new_protected:Npn \filright  { \raggedright }
-\cs_new_protected:Npn \filleft   { \raggedleft  }
+\cs_new_protected:Npn \filcenter
+  { \centering   \tl_gset:Nn \g_@@_fil_position_tl { center } }
+\cs_new_protected:Npn \filright
+  { \raggedright \tl_gset:Nn \g_@@_fil_position_tl { left } }
+\cs_new_protected:Npn \filleft
+  { \raggedleft  \tl_gset:Nn \g_@@_fil_position_tl { right } }
 %    \end{macrocode}
 %  \end{macro}
 %
@@ -801,9 +810,14 @@
 \DeclareDocumentCommand\titlerule@normal {}  { \csnotyetprovided \titlerule }
 %    \end{macrocode}
 %
+%  \begin{macro}[no-user-doc]{\iftitlemeasuring}
+%    \pkg{titlesec}'s test for being in a measuring phase is mapped to
+%    the general \cs{IfMeasuringTF} test.
+% \changes{0.6f}{2026/12/28}{Implement \cs{iftitlemeasuring}}
 %    \begin{macrocode}
-\newcommand \iftitlemeasuring { \csnotyetprovided \iftitlemeasuring \@secondoftwo}
+\cs_new:Npn \iftitlemeasuring { \IfMeasuringTF }
 %    \end{macrocode}
+%  \end{macro}
 %
 %
 %
@@ -1026,11 +1040,13 @@
 %
 %    \item[3: \meta{label}]  Mapped to \key{number-format}.
 %
-%    \item[4: \meta{sep}] In \instname{display} or \instname{frame} it
-%      is the vertical space between label and title (mapped to
-%      \key{after-vspace}); in block it is a horizontal space between
-%      label and title (mapped to \key{after-hspace}); for other
-%      shapes we first have to provide the right template support.
+%    \item[4: \meta{sep}] In \instname{display} it is the vertical
+%      space and in \texttt{block}, \texttt{hang}, and \texttt{runin}
+%      the horizontal space between label and title (mapped to
+%      \key{separator-b}). In \texttt{frame} it is the padding inside
+%      the frame and the offset of the label (mapped to
+%      \key{frame-sep} and \key{label-hoffset}); for other shapes we
+%      first have to provide the right template support.
 %
 %    \item[5: \meta{before-code}] Split and mapped to
 %      \cs{l_@@_title_decls_tl} and \cs{l_@@_title_format_tl}, both of
@@ -1200,9 +1216,9 @@
     {
       , headformat-instance:o  = \l_@@_instance_name_tl
 %    \end{macrocode}
-%    We have to explicitly set \cs{parindent} to zero. Perhaps we
-%    should do that in the template even if it means that one can't
-%    make use of the current value then.
+%    The templates suppress the indentation only for the first
+%    paragraph of a heading. In \pkg{titlesec} no paragraph is indented,
+%    so we explicitly set \cs{parindent} to zero.
 %    \begin{macrocode}
       , heading-decls  = \setlength\parindent{0pt} #4
       , number-format  = #5
@@ -1243,8 +1259,8 @@
 %    right template. If not we redeclare it. Afterwards we update keys
 %    as necessary.  In this case we only need four arguments. These are:
 %    \begin{description}
-%    \item[1:] The target template. Can be either \texttt{display} or
-%              \texttt{runin}.
+%    \item[1:] The target template. Can be \texttt{display},
+%              \texttt{hang}, \texttt{runin}, or \texttt{frame}.
 %
 %    \item[2:] The \meta{sep} from \cs{titleformat}. This goes into
 %              the key \key{separator-b} (the space between number and
@@ -1435,9 +1451,55 @@
 %
 %
 %  \begin{macro}{\@@_shape_frame:nnnn}
-%    Currently a dummy until we have an appropriate template to use.
+%    The frame shape uses the \instname{display} template for the
+%    \insttype{heading} instance and the \instname{frame} template for
+%    the \insttype{headformat} instance. The \meta{sep} argument is
+%    used for the padding inside the frame as well as for the offset
+%    of the label from the corner (if the label is not centered); it
+%    is not used as a separator. The \meta{after-code} is placed after
+%    the frame (through \key{separator-d} which is part of
+%    \key{order-after}).
+%
+%    Note that the result differs from \pkg{titlesec} if an alignment
+%    command such as \cs{filcenter} is used in the \meta{format}
+%    argument. According to the \pkg{titlesec} documentation
+%    \meta{format} applies to label and text, but its \texttt{frame}
+%    shape sets \cs{leftskip} and \cs{rightskip} only after executing
+%    \meta{format} (the \texttt{hang}, \texttt{block}, and
+%    \texttt{display} shapes do it before). This cancels the alignment
+%    of the text, and with \cs{filcenter} the last line of the title is
+%    then spread out to the full width, because \cs{parfillskip} remains
+%    zero. I consider this a bug and have not emulated it. For the
+%    same reason there are issues with \cs{filleft} and \cs{filright};
+%    those are also fixed by the emulation.
+%
+%    There is also a small difference if the title has several
+%    lines. In \pkg{titlesec} the strut in the first line has the font
+%    size of \meta{format} and not that of the title. The space above a
+%    title in a larger font then depends on the letters in the first
+%    line. The template uses a strut in the size of the title, which
+%    makes the frame slightly higher in this case.
+%
+% \changes{0.6f}{2026/12/28}{Use the new \instname{frame} template}
 %    \begin{macrocode}
-\cs_new_eq:NN \@@_shape_frame:nnnn \@@_shape_block:nnnn
+\cs_new_protected:Npn \@@_shape_frame:nnnn #1#2#3#4 {
+  \@@_redeclare_heading_instance:nnnnn
+     { display }
+     { after-vspace }
+     { \par }
+     { #1 }
+     { #2 }
+  \@@_redeclare_headformat_instance:nnnn
+     { frame }
+     { \NoValue }
+     { \par }
+     { #4 }
+  \EditInstance {headformat}{ \l_@@_instance_name_tl }
+    {
+      , frame-sep     = #3
+      , label-hoffset = #3
+    }
+}
 %    \end{macrocode}
 %  \end{macro}
 %
